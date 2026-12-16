@@ -9,10 +9,9 @@ Baca dokumen ini secara penuh di awal setiap sesi sebelum mengubah kode apa pun.
 
 **Méra SelfStudio** adalah self-photo studio di Mojokerto, Indonesia. Pelanggan memesan sesi, datang ke studio, memotret diri mereka sendiri, dan menerima file digital yang telah diedit melalui Instagram DM.
 
-Monorepo ini (`mera-os`) adalah sistem operasi v2 yang menggerakkan tiga antarmuka:
-- **Customer Portal (Portal Pelanggan)** — website publik untuk pemesanan dan photobooth online gratis
-- **POS Dashboard** — alat internal staf untuk manajemen pemesanan, kasir (POS), absensi, penggajian, dan keuangan
-- **Kiosk** — tablet photobooth perangkat keras di studio yang terhubung ke Capture Engine lokal di Mac Mini
+Monorepo ini (`mera-os`) adalah sistem operasi v2 yang menggerakkan dua antarmuka utama:
+- **Customer Portal (Portal Pelanggan)** — website publik untuk pemesanan, halaman tiket live (`/tiket/[id]`), check-in mandiri, dan photobooth online gratis (`PhoneBooth`)
+- **POS Dashboard** — alat internal staf untuk manajemen pemesanan, tambah customer manual (walk-in tanpa jam), kasir (POS), absensi, penggajian, dan keuangan
 
 Domain produksi: `meraselfstudio.com` | Instagram: `@mera.selfstudio`
 
@@ -40,46 +39,36 @@ Domain produksi: `meraselfstudio.com` | Instagram: `@mera.selfstudio`
 ### Aplikasi
 | Aplikasi | Framework | Port Default | Deployment |
 |-----|-----------|-------------|------------|
-| `customer-portal` | Next.js 15 + React 19 | 3000 | Vercel (auto-deploy `main`) |
-| `pos-dashboard` | Vite 6 + React 19 | 5173 | Hanya iMac studio lokal |
-| `kiosk` | Vite 6 + React 19 | 5174 | Jaringan lokal (Tablet Android) |
-| `capture-engine` | Node.js + Express | 3100 | Jaringan lokal (Mac Mini) |
+| `customer-portal` | Next.js 15 + React 19 | 3000 | Vercel via `deploy.sh` (`.deploy-portal` → `meraselfstudio.com`) |
+| `pos-dashboard` | Vite 6 + React 19 | 5173 | Vercel via `deploy.sh` (`pos-dashboard`) |
 
 ### Pustaka Kunci Per Aplikasi
 
 **customer-portal**
 - Next.js App Router (file-based routing)
-- `react-qr-code` — pembuatan kode QR (QR check-in di `/admin/qr`)
-- `html2canvas` — tidak ada (digunakan di POS untuk struk)
+- `react-qr-code` — pembuatan kode QR (tiket booking, QRIS dinamis, QR check-in di `/admin/qr`)
 - Tanpa pustaka manajemen state — hanya state lokal React
 
 **pos-dashboard**
 - `zustand` 4 — state global (`usePOSStore`)
 - `lucide-react` — set ikon
-- `html2canvas` — menghasilkan JPEG struk untuk pencetakan
+- `html2canvas` — menghasilkan JPEG struk & slip gaji untuk pencetakan/unduhan
 - `date-fns` — aritmetika tanggal
-- `react-router-dom` — dependensi yang dideklarasikan (sebagian tidak digunakan; navigasi berbasis view-state)
-- `@supabase/supabase-js` v2
-
-**kiosk**
-- `zustand` 4 — state global kiosk (`useKioskStore`)
-- `qrcode.react` — kode QR untuk pengambilan foto
-- Berkomunikasi dengan server backend **Capture Engine lokal** (bukan Supabase) untuk manajemen sesi foto
+- `@supabase/supabase-js` v2 (via `createPOSClient()` dengan header `x-mera-pos-key`)
 
 ### Package Bersama
 | Package | Isi |
 |---------|---------|
-| `@mera/supabase` | Singleton client Supabase + SEMUA tipe DB kanonikal + fungsi harga bersama |
+| `@mera/supabase` | Singleton client anon (`client.ts`) + POS client (`pos-client.ts` dengan `x-mera-pos-key`) + SEMUA tipe DB kanonikal + fungsi harga bersama |
 | `@mera/ui` | Primitif UI Button, Card, Modal, Badge (diadopsi sebagian) |
 | `@mera/config` | Konfigurasi TypeScript (`base.json`, `next.json`, `react.json`) + ESLint (`base.js`) |
 
 ### Backend
-- **Supabase** (hosted, PostgreSQL 17): database, realtime, storage, RLS, edge functions
-- **Supabase Storage buckets**: `attendance-photos` (privat, foto kru), `phonebooth` (publik)
-- **Supabase Edge Function**: `calculate-payroll` (Deno runtime, service_role key, mengabaikan RLS)
-- **Google Apps Script**: menerima unggahan strip photobooth dari proxy `POST /api/upload-strip`
+- **Supabase** (hosted, PostgreSQL 17): database, realtime, storage, RLS (hardened via `014` & `029`), RPC (`self_checkin`, `self_reschedule`), edge functions
+- **Supabase Storage buckets**: `attendance-photos` (foto kru — write khusus POS/service_role), `phonebooth` (publik)
+- **Supabase Edge Function**: `calculate-payroll` (Deno runtime, service_role key, dilindungi `POS_SECRET` / Supabase Auth JWT)
+- **Google Apps Script**: menerima unggahan strip photobooth (`POST /api/upload-strip`) dan foto absensi kru (`POST /api/upload` dengan proteksi `x-mera-pos-key`)
 - **Google Drive Desktop Sync**: berjalan di Mac Mini, menyinkronkan ekspor Capture One ke Google Drive
-- **Capture Engine**: server HTTP lokal di `http://192.168.1.100:3100` — backend berbasis Mac Mini untuk kiosk perangkat keras (sesi foto, frame, cetak, render)
 
 ---
 
@@ -88,55 +77,45 @@ Domain produksi: `meraselfstudio.com` | Instagram: `@mera.selfstudio`
 ```
 mera-os/
 ├── apps/
-│   ├── capture-engine/             # Backend Node.js — pengontrol photobooth hardware lokal
 │   ├── customer-portal/            # Next.js 15 — website publik
 │   │   ├── vercel.json             # Konfigurasi deployment Vercel
 │   │   └── src/
 │   │       ├── app/                # Next.js App Router
 │   │       │   ├── page.tsx        # Landing page (/)
 │   │       │   ├── booking/page.tsx          # Alur pemesanan multi-langkah (/booking)
-│   │       │   ├── photobooth/page.tsx        # Photobooth online gratis (/photobooth)
-│   │       │   ├── checkin/page.tsx           # Check-in mandiri pelanggan (/checkin?sid=...)
-│   │       │   ├── pricelist/page.tsx         # Daftar harga statis — HARDCODED, tidak dari DB
-│   │       │   ├── cara-booking/page.tsx      # Panduan cara memesan (statis)
-│   │       │   ├── admin/qr/page.tsx          # Printer kode QR staf (/admin/qr)
+│   │       │   ├── tiket/[id]/page.tsx       # Halaman tiket live & reschedule (/tiket/[id])
+│   │       │   ├── photobooth/page.tsx       # Photobooth online gratis (/photobooth)
+│   │       │   ├── checkin/page.tsx          # Check-in mandiri pelanggan (/checkin?sid=...)
+│   │       │   ├── pricelist/page.tsx        # Daftar harga dinamis dari Supabase
+│   │       │   ├── cara-booking/page.tsx     # Panduan cara memesan (statis)
+│   │       │   ├── admin/qr/page.tsx         # Printer kode QR staf (/admin/qr)
 │   │       │   └── api/
-│   │       │       └── upload-strip/route.ts  # Proxy → Google Apps Script
+│   │       │       └── upload-strip/route.ts # Proxy tervalidasi → Google Apps Script
 │   │       ├── components/
-│   │       │   ├── LandingPage.tsx            # Beranda (hero, sections, CTA)
-│   │       │   ├── BookingFlow.tsx            # State machine pemesanan multi-langkah
-│   │       │   ├── PhotoboothPage.tsx         # Photobooth sisi klien (tanpa jaringan)
-│   │       │   ├── CheckinPage.tsx            # Formulir check-in mandiri
-│   │       │   └── PhotoStrip.tsx             # Renderer/compositor strip photobooth
+│   │       │   ├── LandingPage.tsx           # Beranda (hero, sections, CTA)
+│   │       │   ├── BookingFlow.tsx           # State machine pemesanan + konfirmasi tiket
+│   │       │   ├── PhotoboothPage.tsx        # PhoneBooth WebGL live view & efek
+│   │       │   ├── CheckinPage.tsx           # Formulir check-in mandiri (via RPC self_checkin)
+│   │       │   └── PhotoStrip.tsx            # Renderer/compositor strip photobooth
 │   │       └── lib/
 │   │           └── sanitize.ts               # KRITIS: sanitizer session_id
 │   │
-│   ├── pos-dashboard/              # Vite React — alat internal staf
-│   │   ├── index.html
-│   │   └── src/
-│   │       ├── index.css           # Token desain CSS + animasi + utilitas tata letak
-│   │       ├── App.tsx             # SEMUA logika routing, gerbang PIN auth, semua view
-│   │       └── components/
-│   │           └── AttendanceBoard.tsx  # Clock-in/out, foto webcam, unggahan ganda
-│   │
-│   └── kiosk/                      # Vite React — kiosk photobooth hardware
+│   └── pos-dashboard/              # Vite React — alat internal staf
+│       ├── api/
+│       │   └── upload.js           # Vercel serverless proxy foto absensi (wajib x-mera-pos-key)
+│       ├── index.html
 │       └── src/
-│           ├── App.tsx                         # Routing layar, timeout inaktivitas
-│           ├── lib/
-│           │   └── api.ts                      # Klien API Capture Engine
-│           ├── screens/
-│           │   ├── IdleScreen.tsx              # Layar attract/idle
-│           │   ├── GalleryScreen.tsx           # Penampil galeri foto
-│           │   ├── EditorScreen.tsx            # Editor filter/stiker
-│           │   ├── PrintScreen.tsx             # Konfirmasi cetak
-│           │   └── FrameGalleryScreen.tsx      # ⚠️ SEDANG DIKERJAKAN / KODE MATI — belum terhubung
-│           └── store/
-│               └── useKioskStore.ts            # State sesi, layar, editor
+│           ├── index.css           # Token desain CSS + animasi + utilitas tata letak
+│           ├── App.tsx             # Routing view-state, gerbang PIN auth, Schedule, Booking & POS, Recap
+│           └── components/
+│               ├── AttendanceBoard.tsx          # Clock-in/out, foto webcam, unggahan ganda
+│               └── CrewAttendanceDetailModal.tsx # Detail absensi kru per periode
 │
 ├── packages/
 │   ├── supabase/                   # Klien Supabase bersama + tipe DB kanonikal
 │   │   └── src/
-│   │       ├── client.ts           # Singleton createClient() (berfungsi di Next.js + Vite)
+│   │       ├── client.ts           # Singleton anon createClient() (customer-portal)
+│   │       ├── pos-client.ts       # Singleton createPOSClient() + header x-mera-pos-key (pos-dashboard)
 │   │       ├── index.ts            # Ekspor publik
 │   │       └── types/
 │   │           └── database.types.ts   # SUMBER KEBENARAN untuk SEMUA tipe + logika harga
@@ -149,14 +128,14 @@ mera-os/
 │
 ├── supabase/
 │   ├── config.toml
-│   ├── migrations/                 # 001_initial.sql → 012_*.sql
+│   ├── migrations/                 # 001_*.sql → 029_security_hardening.sql
 │   └── functions/
-│       └── calculate-payroll/      # Edge function Deno
+│       └── calculate-payroll/      # Edge function Deno (terproteksi POS_SECRET / JWT)
 │           └── index.ts
 │
-├── docs/                           # Dokumen arsitektur (mulai dengan docs 9–12)
+├── docs/                           # Dokumen arsitektur & SOP
 ├── scripts/                        # File .mjs pengujian e2e, runner migrasi
-├── deploy.sh                       # Deploy dua langkah: POS langsung, portal via isolasi
+├── deploy.sh                       # Deploy dua langkah: POS langsung, portal via isolasi (.deploy-portal)
 ├── turbo.json
 ├── pnpm-workspace.yaml
 └── package.json
@@ -179,26 +158,16 @@ mera-os/
 - **Proxy unggahan strip** (`/api/upload-strip`) — proxy untuk permintaan POST strip photobooth ke Google Apps Script
 
 ### POS Dashboard (`pos-dashboard`)
-Semua fitur berada di `App.tsx` atau sub-komponen. Navigasi adalah peralihan state view-key. **Sekarang menggunakan UI Mobile-First.**
+Semua fitur berada di `App.tsx` atau sub-komponen (`AttendanceBoard.tsx`, `CrewAttendanceDetailModal.tsx`). Navigasi adalah peralihan state view-key (`schedule`, `booking`, `finance`, `monthly`, `attendance`). **Menggunakan UI Mobile-First.** *(Kiosk, Capture Engine, dan Cafe POS sudah dihapus dari monorepo.)*
 
-- **Otentikasi PIN** — PIN Pemilik: `1609`, PIN Admin: `pin_hash` per-kru. Hanya sisi klien; tidak ada Auth Supabase.
-- **Booking Management Board** (`/booking-management`) — langganan Supabase Realtime langsung pada `registrations`. Menampilkan status PENDING/VERIFIED/PROCESSED/COMPLETED/EXPIRED. Menangani pemeriksaan kedaluwarsa KEEPSLOT secara otomatis saat dimuat.
-- **POS / Payment Modal** — mengambil `products` terbaru dari Supabase → membangun item baris menggunakan fungsi bersama `calcBookingLineItems()` → menerima CASH/TRANSFER/QRIS/ONLINE_QRIS → menulis ke `transactions`. Mendukung diskon dengan field alasan (reason) yang diwajibkan.
-- **Pembuatan Struk** — `html2canvas` merender struk sebagai JPEG untuk pencetakan/dibagikan via WhatsApp.
-- **Attendance Board** — clock-in/out kru dengan tangkapan foto webcam. Unggahan ganda: Supabase Storage (bucket `attendance-photos`) + Google Drive via endpoint proxy `/api/upload` (endpoint ini mungkin hilang/direncanakan — lihat Known Gotchas). Tarif shift hardcoded (lihat Aturan 11). Target bonus hardcoded.
-- **Finance / Backoffice** — membaca transaksi PAID, menampilkan omzet. Membaca absensi untuk tinjauan penggajian. Pencatatan pengeluaran.
-- **Payroll** — memanggil Supabase Edge Function `calculate-payroll`. Penggajian INTERN mengabaikan semua penalti/bonus.
-- **Tampilan TV** (`/tv`) — layar tampilan pasif (pemesanan atau konten promosi)
-- **Tampilan Kiosk** (`/kiosk`) — manajemen kiosk tersemat atau peluncur deep-link
-
-### Kiosk (`kiosk`)
-Aplikasi tablet perangkat keras di studio. Berkomunikasi dengan server lokal **Capture Engine** di Mac Mini pada `http://192.168.1.100:3100`. **Memiliki alur sesi kiosk yang lengkap.**
-
-- **Layar idle** — attract loop, memulai sesi saat disentuh
-- **Layar galeri** — menampilkan foto dari sesi saat ini (diambil dari Capture Engine)
-- **Layar editor** — menerapkan filter/stiker pada strip foto yang dipilih
-- **Layar cetak** — mengonfirmasi dan memicu pekerjaan cetak melalui Capture Engine
-- **`FrameGalleryScreen.tsx`** — ⚠️ **TIDAK LENGKAP / TIDAK TERHUBUNG** — menggunakan data frame buatan (dummy), penataan gaya berbasis className (tidak konsisten dengan aplikasi lainnya), `useState(null)` tidak diketik (untyped). Tidak direferensikan dalam routing `App.tsx`. Mungkin ditinggalkan atau tertunda.
+- **Otentikasi PIN** — PIN Pemilik (`VITE_OWNER_PIN_HASH`, tersimpan ke `localStorage`), PIN Kru via `pin_hash` per-kru.
+- **Booking & POS Board** (`view: 'booking'`) — langganan Supabase Realtime langsung pada `registrations` & `transactions`. Kolom `Pending`, `Verified`, `In Studio`, `Active TXs`, dan `Paid Today`. Booking yang sudah `COMPLETED` atau `PAID` otomatis hilang dari kolom kiri dan hanya muncul di `Paid Today`.
+- **Tambah Customer Manual (Walk-in / Tanpa Jam)** — tombol di tab Booking & POS untuk memasukkan tamu di luar jam slot (`preferred_time: null`) langsung ke `In Studio` (dengan transaksi `ACTIVE`) atau `Verified`.
+- **POS / Payment Modal** — mengambil `products` terbaru dari Supabase → membangun item baris menggunakan fungsi bersama `calcBookingLineItems()` → menerima CASH/TRANSFER/QRIS/ONLINE_QRIS (termasuk split payment) → menulis ke `transactions` dan menandai registrasi `COMPLETED`.
+- **Pembuatan Struk & Slip Gaji** — `html2canvas` merender struk & slip gaji (dengan `escapeHtml` anti-XSS) sebagai PNG/JPEG.
+- **Attendance Board** — clock-in/out kru dengan tangkapan foto webcam. Unggahan ganda: Supabase Storage (bucket `attendance-photos`) + Google Drive via serverless proxy `/api/upload` (terproteksi `x-mera-pos-key`).
+- **Finance / Today Recap & Monthly Recap** — membaca transaksi PAID, pengeluaran, dan absensi kru dengan filter siklus bulanan (tanggal 26–25 WIB), mingguan, atau rentang manual.
+- **Payroll** — Edge Function `calculate-payroll` (terproteksi `POS_SECRET` / JWT, filter `COMPLETED`, WIB `+07:00`, termasuk `bonus_amount`). Penggajian `INTERN` mengabaikan semua penalti/bonus.
 
 ### Package Bersama: `@mera/supabase`
 - Singleton klien Supabase
@@ -350,41 +319,26 @@ Semua tipe TypeScript berada di `packages/supabase/src/types/database.types.ts`.
 ## 6. Integrasi API
 
 ### Supabase (Backend Utama)
-- Semua baca/tulis DB melalui singleton `@mera/supabase/client`
-- **Realtime**: tabel `registrations` (pembaruan langsung papan pemesanan POS)
+- Baca/tulis DB publik melalui `@mera/supabase/client` (anon) dan POS melalui `createPOSClient()` (dengan header `x-mera-pos-key`)
+- **Realtime**: tabel `registrations`, `transactions`, `attendance`, `expenses`
+- **RPC `SECURITY DEFINER`** (Migrasi `029`):
+  - `public.self_checkin(p_session_id)` — check-in mandiri pelanggan (hanya update `checked_in_at`, menolak `EXPIRED`/`COMPLETED`)
+  - `public.self_reschedule(p_id, p_session_id, p_preferred_date, p_preferred_time)` — reschedule mandiri pelanggan (menolak `PROCESSED`/`COMPLETED`/`EXPIRED`)
 - **Storage buckets**:
-  - `attendance-photos` — tangkapan webcam clock-in/out kru (privat)
-  - `phonebooth` — strip photobooth pelanggan (publik, tidak memerlukan auth)
-- **Edge function**: `calculate-payroll` — Deno, menggunakan `SUPABASE_SERVICE_ROLE_KEY`
+  - `attendance-photos` — tangkapan webcam clock-in/out kru (INSERT/UPDATE khusus `service_role` / `is_pos_client()`)
+  - `phonebooth` — strip photobooth pelanggan (publik)
+- **Edge function**: `calculate-payroll` — Deno, menggunakan `SUPABASE_SERVICE_ROLE_KEY`, wajib header `x-mera-pos-key` (`POS_SECRET`) atau Supabase Auth JWT
 
-### Capture Engine (Backend perangkat keras Kiosk)
-- Base URL: env var `VITE_API_BASE`, defaultnya `http://192.168.1.100:3100`
-- Berjalan di Mac Mini di studio (hanya jaringan lokal)
-- Endpoints (dari `apps/kiosk/src/lib/api.ts`):
-  - `POST /api/sessions` — memulai sesi foto baru
-  - `POST /api/sessions/create` — auto-provisioning folder sesi Capture One (`.cosessiondb`) & folder ekspor (`Color`/`BW`) di disk `MERADATA` Mac Mini
-  - `GET /api/sessions/:id/stats` — statistik live sesi (jumlah foto proxy, ekspor, status readiness Google Drive Sync)
-  - `GET /api/sessions/:id/photos` — mengambil foto yang diambil
-  - `GET /api/frames` — membuat daftar overlay frame yang tersedia
-  - `POST /api/print` — memicu pekerjaan cetak
-  - `POST /api/render` — memicu pekerjaan render (komposisi strip)
-
-### Google Apps Script
-- Menerima unggahan gambar strip photobooth dari portal pelanggan
-- Dipanggil via proxy `POST /api/upload-strip` di customer-portal (menghindari CORS)
-- URL dikonfigurasi melalui `NEXT_PUBLIC_APPS_SCRIPT_URL`
-- Body POST: `multipart/form-data` dengan gambar + metadata
+### Google Apps Script (Proxy Unggahan Foto Absensi & Photobooth)
+- Endpoint di `customer-portal`: `POST /api/upload-strip` (validasi MIME PNG/JPEG, maks 10MB, `folderId` server-side)
+- Endpoint di `pos-dashboard`: `POST /api/upload` (`apps/pos-dashboard/api/upload.js`, wajib header `x-mera-pos-key`, validasi MIME & ukuran maks 10MB, `folderId` server-side)
+- URL Apps Script dikonfigurasi melalui `APPS_SCRIPT_URL` (server-side) / `NEXT_PUBLIC_APPS_SCRIPT_URL` / `VITE_APPS_SCRIPT_URL`.
 
 ### Google Drive
 - Mac Mini menjalankan Google Drive Desktop Sync di latar belakang
 - Ekspor Capture One masuk ke folder macOS yang dinamai berdasarkan `session_id` → disinkronkan otomatis ke Google Drive
 - Tautan unduhan dibagikan ke pelanggan melalui Instagram DM
-- Foto absensi kru juga disimpan melalui Google Drive (direferensikan dalam unggahan ganda AttendanceBoard)
-
-### Proxy Google Apps Script (Unggahan Foto Absensi & Photobooth)
-- Endpoint di `customer-portal`: `/api/upload-strip`
-- Endpoint web app Google Apps Script menerima `multipart/form-data` dari pos-dashboard dan customer-portal.
-- Berfungsi penuh untuk menyimpan strip photobooth gratis (opt-in) dan foto absensi kru (wajib) langsung ke Google Drive. URL dikonfigurasi melalui `NEXT_PUBLIC_APPS_SCRIPT_URL` & `VITE_APPS_SCRIPT_URL`.
+- Foto absensi kru juga disimpan ke Google Drive via proxy `/api/upload`
 
 ### Instagram (Operasional, bukan teknis)
 - Tidak ada integrasi API — IG DM adalah bagian dari alur kerja operasional manual
@@ -412,14 +366,13 @@ Semua tipe TypeScript berada di `packages/supabase/src/types/database.types.ts`.
 - `// eslint-disable-next-line @typescript-eslint/no-explicit-any` dapat diterima untuk pemanggilan klien Supabase langsung yang memerlukan type casting
 
 ### Manajemen State
-- **Zustand** di pos-dashboard (`usePOSStore`) dan kiosk (`useKioskStore`)
+- **Zustand** di pos-dashboard (`usePOSStore`)
 - **State lokal React** di customer-portal — tanpa Zustand
 - POS: sebagian besar state berada di `App.tsx` dengan pemanggilan `useState`; Zustand untuk state lintas-komponen
 
 ### Navigasi / Routing
 - **customer-portal**: Next.js App Router (file-based routing)
-- **pos-dashboard**: Peralihan state view-key di dalam `App.tsx` — `const [view, setView] = useState('booking-management')`. React Router dideklarasikan sebagai dependensi tetapi navigasi berbasis state.
-- **kiosk**: Peralihan state screen-key di dalam `App.tsx` — pola yang mirip dengan POS
+- **pos-dashboard**: Peralihan state view-key di dalam `App.tsx` (`schedule`, `booking`, `finance`, `monthly`, `attendance`).
 
 ### Waktu (Waktu Indonesia, WIB UTC+7)
 - **SELALU gunakan WIB (UTC+7)** untuk semua logika tanggal/waktu
@@ -444,28 +397,27 @@ Semua tipe TypeScript berada di `packages/supabase/src/types/database.types.ts`.
 ```
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_ANON_KEY=
-NEXT_PUBLIC_APPS_SCRIPT_URL=        # URL aplikasi web Google Apps Script untuk unggahan strip
+APPS_SCRIPT_URL=                    # URL Google Apps Script (server-side proxy /api/upload-strip)
+NEXT_PUBLIC_APPS_SCRIPT_URL=        # Fallback env untuk proxy
 ```
 
 ### `pos-dashboard` — `apps/pos-dashboard/.env.local`
 ```
 VITE_SUPABASE_URL=
 VITE_SUPABASE_ANON_KEY=
-VITE_CUSTOMER_PORTAL_URL=           # Origin portal pelanggan (fallback: http://localhost:3000)
-VITE_PORTAL_URL=                    # Basis deep-link KioskView (fallback: https://meraselfstudio.com)
+VITE_PORTAL_URL=                    # Origin portal pelanggan (https://meraselfstudio.com)
+VITE_POS_SECRET=                    # Secret x-mera-pos-key (wajib sama dengan public.is_pos_client() di Supabase)
+POS_SECRET=                         # Secret x-mera-pos-key untuk Vercel serverless route /api/upload
+VITE_OWNER_PIN_HASH=                # SHA-256 hash 4-digit PIN Owner
+APPS_SCRIPT_URL=                    # URL Google Apps Script untuk /api/upload
+VITE_APPS_SCRIPT_URL=               # URL Google Apps Script untuk dev proxy Vite
 ```
 
-### `kiosk` — `apps/kiosk/.env.local`
+### Supabase Edge Functions
 ```
-VITE_SUPABASE_URL=
-VITE_SUPABASE_ANON_KEY=
-VITE_API_BASE=                      # Base URL Capture Engine (default: http://192.168.1.100:3100)
-```
-
-### Supabase Edge Functions (diinjeksikan otomatis oleh runtime Supabase)
-```
-SUPABASE_URL=
-SUPABASE_SERVICE_ROLE_KEY=          # Digunakan oleh calculate-payroll untuk mengabaikan RLS
+SUPABASE_URL=                       # Diinjeksikan otomatis
+SUPABASE_SERVICE_ROLE_KEY=          # Diinjeksikan otomatis
+POS_SECRET=                         # Wajib diset di Supabase Edge Function Secrets (sama dengan is_pos_client())
 ```
 
 ---
@@ -476,10 +428,9 @@ Ini adalah fitur yang belum selesai ditemukan melalui inspeksi kode — dikonfir
 
 | Fitur | Lokasi | Status | Bukti |
 |---------|---------|--------|---------|
-| Otomasi Session & Folder Capture Engine | `apps/capture-engine/server.js` | SELESAI | Endpoint `POST /api/sessions/create` & `GET /api/sessions/:sessionId/stats` telah ditambahkan |
-| Katalog Produk & Studio Dinamis (Migrasi 019) | `supabase/migrations/019_*.sql` | SELESAI | Produk (Basic Studio, Close Up Room, Pas Photo, Add-ons 2026) & studio sharing slot (`shared_closeup`) disinkronkan ke Supabase |
-| Frame Gallery (Kiosk) | `apps/kiosk/src/screens/FrameGalleryScreen.tsx` | Sedang dikerjakan | Rencana integrasi dengan `products.metadata` Supabase & CUPS printer |
-| Proxy Unggahan GDrive | `apps/customer-portal/src/app/api/upload-strip/route.ts` & Apps Script | SELESAI | Sudah terhubung dan memproses unggahan strip photobooth serta absensi kru ke Google Drive. |
+| Katalog Produk & Studio Dinamis (Migrasi 019) | `supabase/migrations/019_*.sql` | SELESAI | Produk (Basic Studio, Close Up Room, Pas Photo, Granma's Closet, Add-ons) & studio sharing slot (`shared_closeup`) disinkronkan ke Supabase |
+| Proxy Unggahan GDrive | `apps/customer-portal/src/app/api/upload-strip/route.ts` & `apps/pos-dashboard/api/upload.js` | SELESAI | Sudah terhubung, tervalidasi, dan memproses unggahan strip photobooth serta absensi kru ke Google Drive. |
+| Hardening RLS & Scoped RPC (Migrasi 029) | `supabase/migrations/029_security_hardening.sql` | SELESAI | RPC `self_checkin` & `self_reschedule`, proteksi `x-mera-pos-key`, serta Edge Function `calculate-payroll` terautentikasi |
 | `product_id` di addons (v2.1) | `packages/supabase/src/types/database.types.ts` | Dirilis; pemesanan yang lebih lama tidak memiliki field ini | `addons.product_id` ditandai opsional; logika inferensi fallback dalam `calcBookingLineItems` menangani ketiadaannya |
 
 ---
@@ -577,16 +528,15 @@ pnpm dev
 # Per-app dev
 pnpm --filter customer-portal dev      # localhost:3000
 pnpm --filter pos-dashboard dev        # localhost:5173
-pnpm --filter kiosk dev               # localhost:5174
 
 # Build
 pnpm build
 pnpm --filter customer-portal build
+pnpm --filter pos-dashboard build
 
 # Pengecekan tipe (Type check) — SELALU jalankan setelah menyentuh tipe bersama di @mera/supabase
-pnpm --filter customer-portal type-check
-pnpm --filter pos-dashboard type-check
-pnpm --filter kiosk type-check
+pnpm --filter customer-portal exec tsc --noEmit
+pnpm --filter pos-dashboard exec tsc --noEmit
 
 # Lint
 pnpm lint
@@ -605,18 +555,14 @@ pnpm clean
 - **Deploy dua langkah via `deploy.sh`**: customer portal menggunakan `pnpm deploy --filter customer-portal` ke direktori sementara `.deploy-portal/` untuk menghindari masalah symlink monorepo dengan Vercel
 - Konfigurasi Next.js (`next.config.ts`) men-transpile package workspace `@mera/ui` dan `@mera/supabase`
 
-### POS Dashboard — Hanya Lokal
-- Berjalan secara lokal di iMac studio (27-inci)
-- `pnpm --filter pos-dashboard build` → menyajikan output statis `dist/` melalui server lokal mana pun
-- `deploy.sh` menangani deployment dashboard POS secara terpisah (direct build)
-
-### Kiosk — Jaringan Lokal
-- Berjalan pada tablet Android di studio di WiFi lokal
-- `pnpm --filter kiosk build` → menyajikan `dist/` di jaringan lokal
+### POS Dashboard → Vercel
+- Deploy via `deploy.sh` (`apps/pos-dashboard`, `vercel build --prod` + `vercel deploy --prebuilt --prod`)
+- `sourcemap: false` di `vite.config.ts` untuk produksi
+- Endpoint serverless `/api/upload` berada di `apps/pos-dashboard/api/upload.js`
 
 ### Supabase
-- Edge functions: `supabase functions deploy calculate-payroll`
-- Migrasi: `supabase db push` atau melalui `scripts/run-migrations.mjs`
+- Edge functions: `supabase functions deploy calculate-payroll` (atau deploy via Supabase Dashboard bila keychain macOS menolak sertifikat CLI)
+- Migrasi: `supabase/migrations/` (`001` → `029_security_hardening.sql`)
 
 ---
 
@@ -636,12 +582,12 @@ pnpm clean
 | Printer QR admin | `apps/customer-portal/src/app/admin/qr/page.tsx` |
 | POS dashboard (semua logika) | `apps/pos-dashboard/src/App.tsx` |
 | Papan absensi | `apps/pos-dashboard/src/components/AttendanceBoard.tsx` |
+| Proxy upload foto absensi | `apps/pos-dashboard/api/upload.js` |
 | Token desain CSS POS | `apps/pos-dashboard/src/index.css` |
-| Entri aplikasi Kiosk | `apps/kiosk/src/App.tsx` |
-| Klien Kiosk Capture Engine | `apps/kiosk/src/lib/api.ts` |
-| Store state Kiosk | `apps/kiosk/src/store/useKioskStore.ts` |
+| Halaman tiket customer | `apps/customer-portal/src/app/tiket/[id]/page.tsx` |
+| POS Supabase client (`x-mera-pos-key`) | `packages/supabase/src/pos-client.ts` |
 | Edge function penggajian | `supabase/functions/calculate-payroll/index.ts` |
-| Migrasi DB | `supabase/migrations/` (001 → 010) |
+| Migrasi DB | `supabase/migrations/` (`001` → `029`) |
 | Skrip deployment | `deploy.sh` |
 | Dokumen arsitektur (mulai dari sini) | `docs/9-current-project-context.md` |
 
@@ -653,25 +599,17 @@ pnpm clean
 
 2. **`App.tsx` di POS bersifat monolitik** — sebagian besar logika POS berada dalam satu file besar. Navigasi adalah peralihan state `view` (`useState('booking-management')`), bukan React Router, terlepas dari adanya dependensi router.
 
-3. **RLS terbuka lebar untuk anon** — registrations, transactions, dan attendance semuanya dapat ditulis oleh klien anonim (anonymous). Keamanan ditegakkan oleh gerbang PIN sisi klien dan penulisan hanya `service_role` ke tabel `crew`.
+3. **RLS Hardening (`014` & `029`)** — Operasi tulis sensitif (`transactions`, `attendance`, `expenses`, `registrations UPDATE/DELETE`, storage `attendance-photos`) wajib memakai header `x-mera-pos-key` yang cocok dengan `public.is_pos_client()`. Check-in & reschedule mandiri pelanggan menggunakan RPC `SECURITY DEFINER` (`self_checkin` & `self_reschedule`).
 
 4. **`products.id` adalah integer SERIAL** — bukan UUID. Jangan perlakukan sebagai UUID.
 
-5. **Halaman pricelist statis** — `apps/customer-portal/src/app/pricelist/page.tsx` memiliki harga hardcoded yang TIDAK bersumber dari Supabase. Jika harga produk berubah dalam DB, halaman daftar harga harus diperbarui secara manual.
+5. **Pemesanan lama tidak memiliki `product_id`** — `addons.product_id` ditambahkan pada v2.1. `calcBookingLineItems()` menggunakan fallback inferensi label kamar → kategori untuk data lama. Produk bertingkat (`tipe_harga = 'bertingkat'`) tidak menambahkan `Add Person` ganda.
 
-6. **Pemesanan lama tidak memiliki `product_id`** — `addons.product_id` ditambahkan pada v2.1. `calcBookingLineItems()` menggunakan fallback inferensi label kamar → kategori untuk data lama.
+6. **Slot waktu diduplikasi** — array slot waktu weekday (`12:00–21:00`) dan weekend (`09:00–21:00`) ada di `BookingFlow.tsx`, `tiket/[id]/page.tsx`, dan `App.tsx`. Ubah satu → pastikan semuanya sinkron.
 
-7. **Slot waktu diduplikasi** — array slot waktu weekday/weekend ada di kedua `BookingFlow.tsx` dan `App.tsx`. Ubah satu → ubah keduanya.
+7. **Penyimpangan (drift) dokumen lama** — file `docs/` 1–8 mereferensikan keputusan teknologi dan penamaan yang lebih lama. Percayai `CLAUDE.md` dan kode terbaru.
 
-8. **`/api/upload` mungkin hilang** — `AttendanceBoard.tsx` mereferensikan `/api/upload` untuk mengunggah foto clock-in kru ke Google Drive. Endpoint ini tidak ditemukan sebagai file route Next.js. Hanya jalur unggahan Supabase Storage yang dikonfirmasi bekerja.
-
-9. **`FrameGalleryScreen.tsx` adalah kode mati** — layar kiosk ini tidak terhubung ke rute mana pun di `App.tsx`. Menggunakan gaya tidak konsisten dan data dummy. Jangan bergantung padanya atau mengembangkannya tanpa mengaudit state-nya terlebih dahulu.
-
-10. **Penyimpangan (drift) dokumen lama** — file `docs/` 1–8 mereferensikan keputusan teknologi dan penamaan yang lebih lama. Percayai `docs/9-12` dan kodenya. Saat dokumen dan kode tidak setuju, kodenya yang benar.
-
-11. **Harga di-snapshot saat pemesanan** — `registration.addons.computed_price` menangkap harga saat pengiriman. Mengubah harga produk dalam DB tidak secara retroaktif memperbarui harga perhitungan pada pemesanan lama.
-
-12. **Kiosk adalah sistem perangkat keras** — aplikasi `kiosk` tidak menulis pemesanan atau berbicara dengan portal pelanggan secara langsung. Ini berkomunikasi dengan server Capture Engine lokal di Mac Mini (`http://192.168.1.100:3100`). Tanpa server tersebut berjalan, aplikasi kiosk tidak memiliki backend.
+8. **Harga di-snapshot saat pemesanan** — `registration.addons.computed_price` menangkap harga saat pengiriman. Mengubah harga produk dalam DB tidak secara retroaktif memperbarui harga perhitungan pada pemesanan lama.
 
 ---
 
@@ -703,3 +641,25 @@ pnpm clean
 - **Edit Package**: Kru kini bisa langsung mengubah Paket (Package) tamu pada saat di studio dari rincian booking.
 - **Stuck Login Crew PRO (Bugfix)**: Memperbaiki zona waktu (*timezone WIB to UTC mismatch*) yang menyebabkan sistem gagal membaca absen kru di pagi hari.
 - **Optimistic UI & Realtime**: Memberikan *optimistic state update* pada `attendance` di POS sehingga dasbor terbuka instan sesaat setelah kru clock-in (tidak perlu lagi klik "Back" / menunggu *fetch* 15 detik).
+
+---
+
+## 16. Pembaruan Sistem & Hardening (Desember 2026)
+
+### 1. Penyederhanaan Monorepo
+- Menghapus penuh `apps/kiosk`, `apps/capture-engine`, `Méra Studio.app`, `start-studio.command`, `.vercel-kiosk-project.json`, dan seluruh modul **Cafe POS** (`apps/pos-dashboard/src/components/cafe/`).
+- Monorepo kini fokus pada 2 aplikasi produksi di Vercel: `customer-portal` dan `pos-dashboard`.
+
+### 2. Perbaikan Bug Fungsional (Batch A)
+- **PhoneBooth (`PhotoboothPage.tsx`)**: Memperbaiki bug layar hitam saat Start/Retake dan shot 2–3 dengan memasang `streamRef` saat `<video>` mount dan mempertahankan `<canvas>` selama fase `reviewing`.
+- **Booking Date Picker (`BookingFlow.tsx`)**: Menyamakan kalkulasi tanggal ke WIB (`UTC+7`) untuk menghilangkan bug geser -1 hari pada pukul 00:00–06:59 WIB.
+- **POS Transaksi & Rekap (`App.tsx`)**: `advanceBooking` kini memakai `.insert(...).select('*').single()` agar UUID transaksi sesuai DB; navigasi Monthly Recap WIB diperbaiki; auto-load dipindah ke `useEffect` agar mode Manual tidak rusak dan `crewList` tidak terhapus.
+- **Harga Bertingkat (`database.types.ts`)**: Memperbaiki double-charge `Add Person` pada produk bertipe `bertingkat`.
+- **Sistem Tiket (`/tiket/[id]` & `BookingFlow.tsx`)**: Menghapus tombol mati ke Kiosk, menyamakan slot reschedule (`12:00–21:00` weekday / `09:00–21:00` weekend), memperbaiki `localStorage` reset saat buat booking baru, menambah tombol langsung ke halaman tiket live, dan memblokir reschedule saat status `PROCESSED` / slot lewat.
+- **Customer Manual Walk-in (POS)**: Menambahkan modal `+ Tambah Customer Manual (Tanpa Jam)` (`preferred_time: null`) dan memastikan booking `COMPLETED`/`PAID` langsung hilang dari kolom kiri (`Pending`, `Verified`, `In Studio`) menuju `Paid Today`.
+
+### 3. Keamanan & RLS Hardening (Batch B)
+- **Migrasi `029_security_hardening.sql`**: Menghapus `registrations_anon_update`, menambahkan RPC `self_checkin` & `self_reschedule`, serta memperketat RLS storage `attendance-photos` dan tabel inventori.
+- **Rotasi Secret & Source Maps**: Menghapus fallback `x-mera-pos-key` hardcoded dari `pos-client.ts`, menghapus `insert_interns.mjs`, menonaktifkan `sourcemap` produksi Vite, dan merotasi `POS_SECRET` di Supabase & Vercel.
+- **Edge Function `calculate-payroll`**: Mewajibkan autentikasi `x-mera-pos-key` / JWT, filter `COMPLETED`, timezone WIB (`+07:00`), dan kalkulasi `bonus_amount`.
+- **Upload Proxies & XSS**: Memperketat `/api/upload-strip` dan `/api/upload` (validasi MIME, ukuran 10MB, cek `res.ok`, `folderId` server-side, `x-mera-pos-key` pada `/api/upload`), serta menambahkan `escapeHtml` pada export slip gaji POS.

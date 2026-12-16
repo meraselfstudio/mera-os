@@ -1,9 +1,10 @@
 'use client'
 
-import React, { useState, useEffect, Suspense } from 'react'
+import React, { useState, useEffect, useRef, useCallback, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { supabase } from '@mera/supabase/client'
 import type { Registration } from '@mera/supabase'
+import { sanitizeSessionId } from '@/lib/sanitize'
 
 const FONT = "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif"
 
@@ -13,20 +14,13 @@ function CheckinContent() {
     const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'already' | 'notfound' | 'error'>('idle')
     const [reg, setReg] = useState<Registration | null>(null)
     const [errorMsg, setErrorMsg] = useState('')
+    const autoTriggeredRef = useRef(false)
 
-    // If URL has ?sid= pre-filled, trigger check-in immediately on mount
-    useEffect(() => {
-        const sidParam = searchParams.get('sid')
-        if (sidParam) {
-            setSessionId(sidParam)
-        }
-    }, [searchParams])
-
-    const handleCheckin = async (e?: React.FormEvent) => {
-        if (e) e.preventDefault()
-        const sid = sessionId.trim().toUpperCase()
+    const performCheckin = useCallback(async (rawSid: string) => {
+        const sid = sanitizeSessionId(rawSid).toUpperCase()
         if (!sid) return
         setStatus('loading')
+        setErrorMsg('')
 
         // Lookup registration
         const { data, error: fetchError } = await supabase
@@ -42,6 +36,24 @@ function CheckinContent() {
 
         const registration = data as Registration
 
+        // Reject expired or already-completed bookings (including past-due ONLINE_KEEPSLOT)
+        const isKeepSlotExpired =
+            registration.booking_type === 'ONLINE_KEEPSLOT' &&
+            registration.status === 'PENDING' &&
+            !registration.checked_in_at &&
+            !!registration.expires_at &&
+            new Date(registration.expires_at).getTime() < Date.now()
+
+        if (registration.status === 'EXPIRED' || registration.status === 'COMPLETED' || isKeepSlotExpired) {
+            setErrorMsg(
+                registration.status === 'COMPLETED'
+                    ? 'Sesi booking ini sudah selesai (COMPLETED).'
+                    : 'Booking ini sudah kedaluwarsa (EXPIRED) dan tidak dapat check-in.',
+            )
+            setStatus('error')
+            return
+        }
+
         // Already checked in
         if (registration.checked_in_at) {
             setReg(registration)
@@ -49,11 +61,11 @@ function CheckinContent() {
             return
         }
 
-        // Mark check-in
+        // Mark check-in via hardened SECURITY DEFINER RPC
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const { error: updateError } = await (supabase.from('registrations') as any)
-            .update({ checked_in_at: new Date().toISOString() })
-            .eq('session_id', sid)
+        const { data: checkedInAt, error: updateError } = await (supabase as any).rpc('self_checkin', {
+            p_session_id: sid,
+        })
 
         if (updateError) {
             setErrorMsg(updateError.message)
@@ -61,8 +73,26 @@ function CheckinContent() {
             return
         }
 
-        setReg({ ...registration, checked_in_at: new Date().toISOString() })
+        setReg({ ...registration, checked_in_at: (checkedInAt as string) || new Date().toISOString() })
         setStatus('success')
+    }, [])
+
+    // If URL has ?sid= pre-filled, trigger check-in immediately on mount
+    useEffect(() => {
+        const sidParam = searchParams.get('sid')
+        if (sidParam) {
+            const cleaned = sanitizeSessionId(sidParam).toUpperCase()
+            setSessionId(cleaned)
+            if (!autoTriggeredRef.current && cleaned) {
+                autoTriggeredRef.current = true
+                performCheckin(cleaned)
+            }
+        }
+    }, [searchParams, performCheckin])
+
+    const handleCheckin = async (e?: React.FormEvent) => {
+        if (e) e.preventDefault()
+        await performCheckin(sessionId)
     }
 
     const roomEmoji: Record<string, string> = {
@@ -73,10 +103,13 @@ function CheckinContent() {
         "Grandma's Closet": '👗',
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const room = (reg?.addons as any)?.room ?? '—'
+    const room = reg?.addons?.room ?? '—'
     const checkinTime = reg?.checked_in_at
-        ? new Date(reg.checked_in_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+        ? new Date(reg.checked_in_at).toLocaleTimeString('id-ID', {
+              hour: '2-digit',
+              minute: '2-digit',
+              timeZone: 'Asia/Jakarta',
+          })
         : null
 
     return (
@@ -172,7 +205,7 @@ function CheckinContent() {
                         <Row label="Booking ID" value={reg.session_id ?? '—'} mono />
                         <Row label="Studio" value={`${roomEmoji[room] ?? '📷'} ${room}`} />
                         {reg.preferred_date && (
-                            <Row label="Jadwal" value={`${new Date(reg.preferred_date).toLocaleDateString('id-ID', { dateStyle: 'medium' })}${reg.preferred_time ? ` · ${reg.preferred_time}` : ''}`} />
+                            <Row label="Jadwal" value={`${new Date(/^\d{4}-\d{2}-\d{2}$/.test(reg.preferred_date) ? `${reg.preferred_date}T12:00:00Z` : reg.preferred_date).toLocaleDateString('id-ID', { dateStyle: 'medium', timeZone: 'UTC' })}${reg.preferred_time ? ` · ${reg.preferred_time} WIB` : ''}`} />
                         )}
                         <Row label="Check-in" value={`${checkinTime} WIB`} highlight />
                     </div>

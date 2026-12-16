@@ -5,6 +5,8 @@ import { use } from 'react'
 import Link from 'next/link'
 import QRCode from 'react-qr-code'
 import { supabase } from '@mera/supabase/client'
+import { calcBookingLineItems } from '@mera/supabase'
+import type { Product, Studio, BookingAddons } from '@mera/supabase'
 import PhoneboothPromoCard from '@/components/PhoneboothPromoCard'
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -20,35 +22,52 @@ interface Registration {
   preferred_time: string | null
   expires_at: string | null
   checked_in_at: string | null
-  addons: {
-    room?: string | null
-    pax?: number
-    computed_price?: number
-    selected_addons?: string[]
-  } | null
+  addons: BookingAddons | null
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
 const fmtRp = (n: number) => `Rp ${n.toLocaleString('id-ID')}`
 
-const fmtDate = (d: string) =>
-  new Date(d).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+const fmtDate = (d: string) => {
+  const safe = /^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d}T12:00:00Z` : d
+  return new Date(safe).toLocaleDateString('id-ID', {
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC',
+  })
+}
+
+const fmtTimeWIB = (iso: string) =>
+  new Date(iso).toLocaleTimeString('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Asia/Jakarta',
+  })
+
+const fmtDateTimeWIB = (iso: string) =>
+  new Date(iso).toLocaleString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Asia/Jakarta',
+  })
 
 const WEEKDAY_SLOTS = [
-  '10:00', '10:30', '11:00', '11:30', '12:00', '12:30',
-  '13:00', '13:30', '14:00', '14:30', '15:00', '15:30',
-  '16:00', '16:30', '17:00', '17:30', '18:00', '18:30',
-  '19:00', '19:30', '20:00', '20:30'
+  '12:00', '12:30', '13:00', '13:30', '14:00', '14:30',
+  '15:00', '15:30', '16:00', '16:30', '17:00', '17:30',
+  '18:00', '18:30', '19:00', '19:30', '20:00', '20:30', '21:00'
 ]
 
 const WEEKEND_SLOTS = [
   '09:00', '09:30', '10:00', '10:30', '11:00', '11:30',
   '12:00', '12:30', '13:00', '13:30', '14:00', '14:30',
   '15:00', '15:30', '16:00', '16:30', '17:00', '17:30',
-  '18:00', '18:30', '19:00', '19:30', '20:00', '20:30'
+  '18:00', '18:30', '19:00', '19:30', '20:00', '20:30', '21:00'
 ]
 const CLOSED_DATES = ['2026-08-29']
+const GRANMA_EVENING_ONLY_DATES = ['2026-12-19', '2026-12-20']
+const isGranmaRoom = (room?: string | null) => (room ?? '').toLowerCase().includes('closet')
 
 const todayWIB = () => {
   const now = new Date()
@@ -112,6 +131,8 @@ function Row({ label, value }: { label: string; value: string }) {
 export default function TiketPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
   const [reg, setReg]         = useState<Registration | null>(null)
+  const [products, setProducts] = useState<Product[]>([])
+  const [studios, setStudios]   = useState<Studio[]>([])
   const [loading, setLoading] = useState(true)
   const [copied, setCopied]   = useState(false)
 
@@ -149,6 +170,14 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
     }
 
     fetchTicket()
+    supabase.from('products').select('*').eq('is_active', true).order('id')
+      .then(({ data }) => {
+        if (data) setProducts(data as Product[])
+      })
+    supabase.from('studios').select('*').eq('is_active', true).order('sort_order')
+      .then(({ data }) => {
+        if (data) setStudios(data as Studio[])
+      })
   }, [id])
 
   // Query booked slots for selected reschedule date
@@ -157,11 +186,18 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
       setRescBookedSlots([])
       return
     }
+    let cancelled = false
     setRescSlotsLoading(true)
     const room = reg.addons?.room ?? ''
-    const blockRooms = (room === 'Close Up Room' || room === 'Pas Photo')
-      ? ['Close Up Room', 'Pas Photo']
-      : [room]
+    const activeStudio = studios.find(s => s.id === room)
+    let blockRooms: string[] = [room]
+    if (activeStudio && activeStudio.shared_slots_group) {
+      blockRooms = studios
+        .filter(s => s.shared_slots_group === activeStudio.shared_slots_group)
+        .map(s => s.id)
+    } else if (!activeStudio && (room === 'Close Up Room' || room === 'Pas Photo')) {
+      blockRooms = ['Close Up Room', 'Pas Photo']
+    }
 
     supabase
       .from('registrations')
@@ -169,6 +205,7 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
       .eq('preferred_date', rescDate)
       .in('status', ['PENDING', 'VERIFIED', 'PROCESSED'])
       .then(({ data }) => {
+        if (cancelled) return
         setRescSlotsLoading(false)
         if (!data) { setRescBookedSlots([]); return }
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -181,35 +218,43 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
           .map((row: { preferred_time: string }) => row.preferred_time)
         setRescBookedSlots(blocked)
       })
-  }, [rescDate, reg])
+    return () => { cancelled = true }
+  }, [rescDate, reg, studios])
 
   // Available slots for reschedule
   const rescAvailableSlots = useMemo(() => {
     if (!rescDate) return []
     if (CLOSED_DATES.includes(rescDate)) return []
-    const d = new Date(rescDate)
-    const day = d.getDay()
-    const baseSlots = (day === 0 || day === 5 || day === 6) ? WEEKEND_SLOTS : WEEKDAY_SLOTS
     const todayStr = todayWIB()
+    if (rescDate < todayStr) return []
+    const d = new Date(`${rescDate}T12:00:00Z`)
+    const day = d.getUTCDay()
+    const baseSlots = (day === 0 || day === 5 || day === 6) ? WEEKEND_SLOTS : WEEKDAY_SLOTS
     let slots = baseSlots
     if (rescDate === todayStr) {
       const cur = getWIBTimeStr()
-      slots = baseSlots.filter(s => s > cur)
+      slots = slots.filter(s => s > cur)
+    }
+    if (isGranmaRoom(reg?.addons?.room) && GRANMA_EVENING_ONLY_DATES.includes(rescDate)) {
+      slots = slots.filter(s => s >= '18:00')
     }
     return slots.filter(slot => !rescBookedSlots.includes(slot))
-  }, [rescDate, rescBookedSlots])
+  }, [rescDate, rescBookedSlots, reg?.addons?.room])
 
   const handleReschedule = async () => {
     if (!reg || !rescDate || !rescTime) return
-    if (rescBookedSlots.includes(rescTime)) {
-      alert('Slot jam ini baru saja dibooking oleh pelanggan lain. Silakan pilih jam lain.')
+    if (!rescAvailableSlots.includes(rescTime)) {
+      alert('Slot jam ini tidak tersedia atau sudah lewat. Silakan pilih jam lain.')
       return
     }
     setRescLoading(true)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error } = await (supabase.from('registrations') as any)
-      .update({ preferred_date: rescDate, preferred_time: rescTime })
-      .eq('id', reg.id)
+    const { error } = await (supabase as any).rpc('self_reschedule', {
+      p_id: reg.id,
+      p_session_id: reg.session_id,
+      p_preferred_date: rescDate,
+      p_preferred_time: rescTime,
+    })
     setRescLoading(false)
     if (!error) {
       setReg(prev => prev ? { ...prev, preferred_date: rescDate, preferred_time: rescTime } : null)
@@ -262,15 +307,27 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
     )
   }
 
-  const status      = STATUS_MAP[reg.status]
-  const price       = reg.addons?.computed_price ?? 0
+  const isQris      = reg.booking_type === 'ONLINE_QRIS'
+  const isKeepSlot  = reg.booking_type === 'ONLINE_KEEPSLOT'
+  const isKeepSlotExpired =
+    isKeepSlot &&
+    reg.status === 'PENDING' &&
+    !reg.checked_in_at &&
+    !!reg.expires_at &&
+    new Date(reg.expires_at).getTime() < Date.now()
+  const isExpired   = reg.status === 'EXPIRED' || isKeepSlotExpired
+  const effectiveStatus = isExpired ? 'EXPIRED' : reg.status
+  const status      = STATUS_MAP[effectiveStatus] ?? STATUS_MAP.PENDING
+  const lineItems   = calcBookingLineItems(products, reg.addons)
+  const price       = lineItems.length > 0
+    ? lineItems.reduce((sum, item) => sum + item.price, 0)
+    : (reg.addons?.computed_price ?? 0)
   const pax         = reg.addons?.pax ?? 1
   const room        = reg.addons?.room ?? '—'
   const addons      = reg.addons?.selected_addons ?? []
-  const isQris      = reg.booking_type === 'ONLINE_QRIS'
-  const isKeepSlot  = reg.booking_type === 'ONLINE_KEEPSLOT'
-  const isActive    = ['PENDING', 'VERIFIED', 'PROCESSED'].includes(reg.status)
-  const isExpired   = reg.status === 'EXPIRED'
+  const isActive    = !isExpired && ['PENDING', 'VERIFIED', 'PROCESSED'].includes(reg.status)
+  const canReschedule = !isExpired && ['PENDING', 'VERIFIED'].includes(reg.status) && !reg.checked_in_at
+  const cleanIg     = (reg.instagram_handle ?? '').replace(/^@+/, '')
 
   const ticketBg     = isQris ? '#ffccbc' : isKeepSlot ? '#fff3cd' : '#f5f5f7'
   const ticketBorder = isQris ? '#ffab91' : isKeepSlot ? '#ffeeba' : '#e0e0e0'
@@ -309,7 +366,7 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
             <div style={{ position: 'absolute', bottom: -10, right: -10, width: 20, height: 20, borderRadius: '50%', background: '#000' }} />
             <p style={{ fontSize: 11, color: 'rgba(0,0,0,0.4)', letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: 4 }}>Booking ID</p>
             <p style={{ fontSize: 22, fontFamily: 'monospace', fontWeight: 800, color: '#1C1C1E', letterSpacing: '0.05em' }}>{reg.session_id ?? id.slice(0, 8).toUpperCase()}</p>
-            <p style={{ fontSize: 12, color: textDark, marginTop: 4 }}>a.n. {reg.customer_name} (@{reg.instagram_handle.replace('@', '')})</p>
+            <p style={{ fontSize: 12, color: textDark, marginTop: 4 }}>a.n. {reg.customer_name}{cleanIg ? ` (@${cleanIg})` : ''}</p>
           </div>
 
           {/* Body */}
@@ -318,9 +375,25 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
             <Row label="Jumlah Orang" value={`${pax} Orang`} />
             {addons.length > 0 && <Row label="Add-On" value={addons.map(a => a.replace(/_/g, ' ')).join(', ')} />}
             <Row label="Tanggal" value={reg.preferred_date ? fmtDate(reg.preferred_date) : '—'} />
-            <Row label="Jam Sesi" value={reg.preferred_time ?? '—'} />
+            <Row label="Jam Sesi" value={reg.preferred_time ? `${reg.preferred_time} WIB` : '—'} />
             <Row label="Tipe Bayar" value={isQris ? 'Online QRIS' : 'Keep Slot'} />
-            {reg.checked_in_at && <Row label="Check-in" value={new Date(reg.checked_in_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} />}
+            {isKeepSlot && reg.expires_at && <Row label="Batas Keep Slot" value={`${fmtDateTimeWIB(reg.expires_at)} WIB`} />}
+            {reg.checked_in_at && <Row label="Check-in" value={`${fmtTimeWIB(reg.checked_in_at)} WIB`} />}
+
+            {/* Itemized Breakdown from calcBookingLineItems() */}
+            {lineItems.length > 0 && (
+              <div style={{ marginTop: 12, paddingTop: 10, borderTop: `1px dashed ${ticketBorder}` }}>
+                <p style={{ fontSize: 11, color: 'rgba(0,0,0,0.45)', letterSpacing: '0.06em', textTransform: 'uppercase', fontWeight: 700, marginBottom: 6 }}>
+                  Rincian Biaya
+                </p>
+                {lineItems.map((item, idx) => (
+                  <div key={`${item.label}-${idx}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', fontSize: 12, color: textDark }}>
+                    <span>{item.label}</span>
+                    <span style={{ fontWeight: 600, color: '#1C1C1E' }}>{fmtRp(item.price)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
 
             <div style={{ marginTop: 14, paddingTop: 14, borderTop: `1px solid ${ticketBorder}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontSize: 13, color: textDark }}>Total Tagihan</span>
@@ -331,7 +404,8 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
             {isKeepSlot && isActive && (
               <div style={{ marginTop: 14, padding: '10px 14px', background: 'rgba(0,0,0,0.05)', borderRadius: 10 }}>
                 <p style={{ fontSize: 12, color: '#7A5C00', fontWeight: 600, lineHeight: 1.5 }}>
-                  ⏰ Keep Slot hangus otomatis jika tidak dikonfirmasi dalam 6 jam.
+                  ⏰ Keep Slot hangus otomatis jika tidak dikonfirmasi dalam 6 jam
+                  {reg.expires_at ? ` (batas: ${fmtDateTimeWIB(reg.expires_at)} WIB).` : '.'}
                 </p>
               </div>
             )}
@@ -346,7 +420,7 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
             )}
 
             {/* QRIS payment block */}
-            {isQris && reg.status === 'PENDING' && price > 0 && (
+            {isQris && reg.status === 'PENDING' && !isExpired && price > 0 && (
               <div style={{ marginTop: 16, padding: '20px', background: '#fff', borderRadius: 14, textAlign: 'center', boxShadow: '0 2px 12px rgba(0,0,0,0.06)' }}>
                 <p style={{ fontSize: 13, fontWeight: 700, color: '#000', marginBottom: 14 }}>Scan QRIS untuk Membayar</p>
                 <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}>
@@ -358,6 +432,21 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
                 </p>
               </div>
             )}
+
+            {/* Digital Ticket / Self Check-In QR Code */}
+            {reg.session_id && !isExpired && (
+              <div style={{ marginTop: 16, padding: '18px 20px', background: '#fff', borderRadius: 14, textAlign: 'center', boxShadow: '0 2px 12px rgba(0,0,0,0.06)' }}>
+                <p style={{ fontSize: 12, fontWeight: 700, color: '#1C1C1E', marginBottom: 12 }}>
+                  QR Tiket &amp; Self Check-In
+                </p>
+                <div style={{ display: 'inline-block', padding: 8, background: '#fff', borderRadius: 10, border: '1px solid rgba(0,0,0,0.08)' }}>
+                  <QRCode value={`https://meraselfstudio.com/checkin?sid=${encodeURIComponent(reg.session_id)}`} size={140} />
+                </div>
+                <p style={{ fontSize: 11, color: '#666', marginTop: 10, lineHeight: 1.5 }}>
+                  Tunjukkan QR ini kepada kru atau scan saat tiba di studio untuk check-in.
+                </p>
+              </div>
+            )}
           </div>
         </div>
 
@@ -366,22 +455,6 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
 
         {/* Action buttons */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-
-          {/* Mulai Sesi Edit — only for PROCESSED with a session_id */}
-          {reg.status === 'PROCESSED' && reg.session_id && (
-            <a
-              href={`https://edit.meraselfstudio.com?sid=${encodeURIComponent(reg.session_id)}`}
-              style={{
-                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10,
-                padding: '17px', borderRadius: 14, border: 'none',
-                background: '#622128', color: '#fff',
-                fontSize: 16, fontWeight: 800, textDecoration: 'none', letterSpacing: '0.02em',
-                boxShadow: '0 8px 24px rgba(98,33,40,0.35)',
-              }}
-            >
-              📷 Mulai Sesi Edit Foto
-            </a>
-          )}
 
           {/* Copy link */}
           <button
@@ -396,12 +469,12 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
             {copied ? '✓ Link Tersalin!' : '🔗 Salin Link Tiket'}
           </button>
 
-          {/* Reschedule button — available when active and not checked in */}
-          {isActive && !reg.checked_in_at && (
+          {/* Reschedule button — available only before session starts & before check-in */}
+          {canReschedule && (
             <button
               onClick={() => {
-                setRescDate(reg.preferred_date ?? '')
-                setRescTime(reg.preferred_time ?? '')
+                setRescDate(reg.preferred_date ?? todayWIB())
+                setRescTime('')
                 setShowReschedule(true)
               }}
               style={{
@@ -518,12 +591,12 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
                 </button>
                 <button
                   onClick={handleReschedule}
-                  disabled={!rescDate || !rescTime || rescLoading || rescAvailableSlots.length === 0}
+                  disabled={!rescDate || !rescTime || rescLoading || !rescAvailableSlots.includes(rescTime)}
                   style={{
                     flex: 1, padding: 12, borderRadius: 999, border: 'none',
                     background: '#622128', color: '#fff', fontWeight: 800, fontSize: 13,
                     cursor: 'pointer',
-                    opacity: rescDate && rescTime && !rescLoading && rescAvailableSlots.length > 0 ? 1 : 0.5
+                    opacity: rescDate && rescTime && !rescLoading && rescAvailableSlots.includes(rescTime) ? 1 : 0.5
                   }}
                 >
                   {rescLoading ? 'Menyimpan...' : 'Simpan Perubahan'}

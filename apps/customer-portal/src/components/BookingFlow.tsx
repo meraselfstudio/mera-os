@@ -5,8 +5,10 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { supabase } from '@mera/supabase/client'
-import type { Product, BookingType, Studio } from '@mera/supabase'
-import { calcBookingLineItems } from '@mera/supabase'
+import type { Product, BookingType, Studio, MpcMember } from '@mera/supabase'
+import { calcBookingLineItems, getDailyBenefitDayType, getEffectiveMemberStatus } from '@mera/supabase'
+import { sanitizeSessionId } from '@/lib/sanitize'
+import { getMpcSession } from '@/lib/mpc'
 import QRCode from 'react-qr-code'
 import PhoneboothPromoCard from './PhoneboothPromoCard'
 
@@ -21,6 +23,8 @@ const TEXT_SEC = '#4a3438'
 const MAROON = '#622128'
 const INSTAGRAM_DM_TARGET = 'mera.selfstudio'
 export const CLOSED_DATES = ['2026-08-29']
+export const GRANMA_EVENING_ONLY_DATES = ['2026-12-19', '2026-12-20']
+const isGranmaRoom = (room?: string | null) => (room ?? '').toLowerCase().includes('closet')
 
 export const VARIANTS = {
     'Basic Studio': [
@@ -167,11 +171,12 @@ const INITIAL: BookingState = {
 
 // ── Helpers ─────────────────────────────────────────────────────
 function generateSessionId(name: string, room: string | null, variant: string | null, attempt = 0): string {
-    const dd = new Date().getDate().toString().padStart(2, '0')
-    const clean = name.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'GUEST'
+    const wibNow = new Date(Date.now() + 7 * 3600 * 1000)
+    const dd = String(wibNow.getUTCDate()).padStart(2, '0')
+    const sanitizedName = sanitizeSessionId(name).toUpperCase().replace(/-/g, '').slice(0, 6) || 'GUEST'
     let code = 'XXX'
     if (room === 'Basic Studio') {
-        code = variant ? variant.toUpperCase() : 'BS'
+        code = variant ? sanitizeSessionId(variant).toUpperCase() : 'BS'
     } else if (room === 'Close Up Room') {
         code = 'CU'
     } else if (room === 'Pas Photo') {
@@ -185,7 +190,7 @@ function generateSessionId(name: string, room: string | null, variant: string | 
         const suffix = Math.random().toString(36).slice(2, 4).toUpperCase()
         code = `${code}${suffix}`.slice(0, 6)
     }
-    return `${dd}-${clean}-${code}`
+    return sanitizeSessionId(`${dd}-${sanitizedName}-${code}`).toUpperCase()
 }
 
 const todayISO = () => {
@@ -259,6 +264,30 @@ export default function BookingFlow() {
     const [rescDate, setRescDate] = useState('')
     const [rescTime, setRescTime] = useState('')
     const [rescLoading, setRescLoading] = useState(false)
+    const [activeMpcMember, setActiveMpcMember] = useState<MpcMember | null>(null)
+    const [claimMpcBenefit, setClaimMpcBenefit] = useState(true)
+    const [weekdayBenefitChoice, setWeekdayBenefitChoice] = useState<'5min' | '1print'>('5min')
+
+    // Detect active Méra Member Card session (optional — Guest Booking stays 100% open)
+    useEffect(() => {
+        const session = getMpcSession()
+        if (!session) return
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        ;(supabase.from('mera_members') as any)
+            .select('*')
+            .eq('id', session.member_id)
+            .maybeSingle()
+            .then(({ data }: { data: MpcMember | null }) => {
+                if (data && getEffectiveMemberStatus(data) === 'active') {
+                    setActiveMpcMember(data)
+                    setState(prev => ({
+                        ...prev,
+                        customerName: prev.customerName || data.full_name,
+                        instagramHandle: prev.instagramHandle || `@${data.instagram_handle}`,
+                    }))
+                }
+            })
+    }, [])
 
     // Fetch Products & Studios
     useEffect(() => {
@@ -360,17 +389,21 @@ export default function BookingFlow() {
     const availableSlots = useMemo(() => {
         if (!state.preferredDate) return []
         if (CLOSED_DATES.includes(state.preferredDate)) return []
-        const d = new Date(state.preferredDate)
-        const day = d.getDay()
-        const baseSlots = (day === 0 || day === 5 || day === 6) ? WEEKEND_SLOTS : WEEKDAY_SLOTS
         const todayStr = todayISO()
+        if (state.preferredDate < todayStr) return []
+        const d = new Date(`${state.preferredDate}T12:00:00Z`)
+        const day = d.getUTCDay()
+        const baseSlots = (day === 0 || day === 5 || day === 6) ? WEEKEND_SLOTS : WEEKDAY_SLOTS
         let slots = baseSlots
         if (state.preferredDate === todayStr) {
             const currentTimeStr = getWIBTimeStr()
-            slots = baseSlots.filter(slot => slot > currentTimeStr)
+            slots = slots.filter(slot => slot > currentTimeStr)
+        }
+        if (isGranmaRoom(state.selectedRoom) && GRANMA_EVENING_ONLY_DATES.includes(state.preferredDate)) {
+            slots = slots.filter(slot => slot >= '18:00')
         }
         return slots.filter(slot => !bookedSlots.includes(slot))
-    }, [state.preferredDate, bookedSlots])
+    }, [state.preferredDate, state.selectedRoom, bookedSlots])
 
     // Reschedule Booked Slots Query
     const [rescBookedSlots, setRescBookedSlots] = useState<string[]>([])
@@ -415,36 +448,38 @@ export default function BookingFlow() {
     const rescAvailableSlots = useMemo(() => {
         if (!rescDate) return []
         if (CLOSED_DATES.includes(rescDate)) return []
-        const d = new Date(rescDate)
-        const day = d.getDay()
-        const baseSlots = (day === 0 || day === 5 || day === 6) ? WEEKEND_SLOTS : WEEKDAY_SLOTS
         const todayStr = todayISO()
+        if (rescDate < todayStr) return []
+        const d = new Date(`${rescDate}T12:00:00Z`)
+        const day = d.getUTCDay()
+        const baseSlots = (day === 0 || day === 5 || day === 6) ? WEEKEND_SLOTS : WEEKDAY_SLOTS
         let slots = baseSlots
         if (rescDate === todayStr) {
             const cur = getWIBTimeStr()
-            slots = baseSlots.filter(s => s > cur)
+            slots = slots.filter(s => s > cur)
+        }
+        if (isGranmaRoom(state.selectedRoom) && GRANMA_EVENING_ONLY_DATES.includes(rescDate)) {
+            slots = slots.filter(s => s >= '18:00')
         }
         return slots.filter(slot => !rescBookedSlots.includes(slot))
-    }, [rescDate, rescBookedSlots])
+    }, [rescDate, state.selectedRoom, rescBookedSlots])
 
     const handleReschedule = async () => {
         const regId = state.registrationId
         const sid = state.sessionId
         if ((!regId && !sid) || !rescDate || !rescTime) return
-        if (rescBookedSlots.includes(rescTime)) {
-            alert('Slot jam ini baru saja dibooking oleh pelanggan lain. Silakan pilih jam lain.')
+        if (!rescAvailableSlots.includes(rescTime)) {
+            alert('Slot jam ini tidak tersedia atau sudah lewat. Silakan pilih jam lain.')
             return
         }
         setRescLoading(true)
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        let query = (supabase.from('registrations') as any)
-            .update({ preferred_date: rescDate, preferred_time: rescTime })
-        if (regId) {
-            query = query.eq('id', regId)
-        } else {
-            query = query.eq('session_id', sid)
-        }
-        const { error } = await query
+        const { error } = await (supabase as any).rpc('self_reschedule', {
+            p_id: regId || null,
+            p_session_id: sid || null,
+            p_preferred_date: rescDate,
+            p_preferred_time: rescTime,
+        })
         setRescLoading(false)
         if (!error) {
             setState(p => {
@@ -485,8 +520,9 @@ export default function BookingFlow() {
     const isPasPhoto = state.selectedRoom === 'Pas Photo' || (state.selectedPackage && state.selectedPackage.nama.toLowerCase().includes('pas photo'))
     const showAddonSelector = state.selectedPackage ? (!isPasPhoto && (state.selectedPackage.default_bw || isBwPackage(state.selectedPackage.nama))) : false
 
-    // Ticket State Persistence
+    // Ticket State Persistence (skip when user deep-links with ?package or ?room)
     useEffect(() => {
+        if (searchParams.get('package') || searchParams.get('room')) return
         const saved = localStorage.getItem('mera_ticket_state_v2')
         if (saved) {
             try {
@@ -499,7 +535,7 @@ export default function BookingFlow() {
                 console.error('Failed to parse saved ticket', e)
             }
         }
-    }, [])
+    }, [searchParams])
 
     const handleSubmit = async () => {
         setLoading(true)
@@ -507,6 +543,19 @@ export default function BookingFlow() {
         if (state.preferredDate && CLOSED_DATES.includes(state.preferredDate)) {
             setLoading(false)
             alert('Maaf, Méra Studio libur / tutup pada tanggal 29 Agustus 2026. Silakan pilih tanggal lain.')
+            setStep('datetime')
+            return
+        }
+
+        if (
+            state.preferredDate &&
+            state.preferredTime &&
+            isGranmaRoom(state.selectedRoom) &&
+            GRANMA_EVENING_ONLY_DATES.includes(state.preferredDate) &&
+            state.preferredTime < '18:00'
+        ) {
+            setLoading(false)
+            alert("Maaf, Granma's Closet pada tanggal 19 & 20 Desember 2026 hanya buka mulai jam 18:00 WIB.")
             setStep('datetime')
             return
         }
@@ -521,11 +570,14 @@ export default function BookingFlow() {
 
             if (slotCheck && slotCheck.length > 0) {
                 const selected = state.selectedRoom
-                let blockRooms: string[] = []
-                if (selected === 'Close Up Room' || selected === 'Pas Photo') {
+                const activeStudio = studios.find(s => s.id === selected)
+                let blockRooms: string[] = [selected || '']
+                if (activeStudio && activeStudio.shared_slots_group) {
+                    blockRooms = studios
+                        .filter(s => s.shared_slots_group === activeStudio.shared_slots_group)
+                        .map(s => s.id)
+                } else if (!activeStudio && (selected === 'Close Up Room' || selected === 'Pas Photo')) {
                     blockRooms = ['Close Up Room', 'Pas Photo']
-                } else {
-                    blockRooms = [selected || '']
                 }
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 const conflict = (slotCheck as any[]).some(row =>
@@ -551,9 +603,10 @@ export default function BookingFlow() {
 
         for (let attempt = 0; attempt < 6; attempt++) {
             sid = generateSessionId(state.customerName, state.selectedRoom, state.selectedVariant, attempt)
+            const trimmedIg = state.instagramHandle.trim()
             const payload = {
                 customer_name: state.customerName.trim(),
-                instagram_handle: state.instagramHandle.startsWith('@') ? state.instagramHandle.trim() : `@${state.instagramHandle.trim()}`,
+                instagram_handle: trimmedIg.startsWith('@') ? trimmedIg : `@${trimmedIg}`,
                 booking_type: state.bookingType,
                 preferred_date: state.preferredDate || null,
                 preferred_time: state.preferredTime || null,
@@ -566,6 +619,19 @@ export default function BookingFlow() {
                     pax: state.pax,
                     product_id: state.selectedPackage?.id ?? null,
                     computed_price: displayPrice,
+                    ...(activeMpcMember
+                        ? {
+                              mpc_member_code: activeMpcMember.member_code,
+                              mpc_benefit_claim:
+                                  claimMpcBenefit && (state.selectedRoom ?? '').toLowerCase() !== 'pas photo'
+                                      ? getDailyBenefitDayType(state.preferredDate) === 'weekday'
+                                          ? weekdayBenefitChoice === '5min'
+                                              ? 'Weekday (Sen–Kam): Free 5 Menit'
+                                              : 'Weekday (Sen–Kam): Free 1 Print'
+                                          : 'Weekend (Jum–Min): Free 1 Print'
+                                      : null,
+                          }
+                        : {}),
                 }
             }
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -956,20 +1022,20 @@ export default function BookingFlow() {
                             <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none', paddingBottom: 4, margin: '0 -20px', paddingInline: 20 }}>
                                 <div style={{ display: 'flex', gap: 8, width: 'max-content' }}>
                                     {Array.from({ length: 35 }).map((_, i) => {
-                                        const d = new Date()
-                                        d.setDate(d.getDate() + i)
-                                        const iso = d.toISOString().split('T')[0]
+                                        const wib = new Date(Date.now() + 7 * 3600 * 1000)
+                                        wib.setUTCDate(wib.getUTCDate() + i)
+                                        const iso = wib.toISOString().split('T')[0]
                                         const isClosed = CLOSED_DATES.includes(iso)
                                         const isSel = state.preferredDate === iso
-                                        const dayName = DAY_SHORT[d.getDay()]
-                                        const dateNum = d.getDate()
-                                        const monthName = MONTH_ID[d.getMonth()].slice(0, 3)
+                                        const dayName = DAY_SHORT[wib.getUTCDay()]
+                                        const dateNum = wib.getUTCDate()
+                                        const monthName = MONTH_ID[wib.getUTCMonth()].slice(0, 3)
 
                                         return (
                                             <button key={iso}
                                                 onClick={() => {
                                                     if (isClosed) {
-                                                        alert(`Méra Studio Libur / Tutup pada tanggal ${dateNum} ${MONTH_ID[d.getMonth()]} 2026.`)
+                                                        alert(`Méra Studio Libur / Tutup pada tanggal ${dateNum} ${MONTH_ID[wib.getUTCMonth()]} ${wib.getUTCFullYear()}.`)
                                                     }
                                                     setState(p => ({ ...p, preferredDate: iso, preferredTime: '' }))
                                                 }}
@@ -1003,6 +1069,12 @@ export default function BookingFlow() {
                                         {availableSlots.length} slot tersisa
                                     </span>
                                 </div>
+
+                                {isGranmaRoom(state.selectedRoom) && GRANMA_EVENING_ONLY_DATES.includes(state.preferredDate) && (
+                                    <p style={{ fontSize: 11, color: MAROON, background: 'rgba(98,33,40,0.07)', padding: '6px 10px', borderRadius: 8, margin: '0 0 10px', fontWeight: 600 }}>
+                                        ℹ️ Granma&apos;s Closet pada 19 &amp; 20 Desember 2026 hanya buka mulai jam 18:00 WIB.
+                                    </p>
+                                )}
 
                                 {CLOSED_DATES.includes(state.preferredDate) ? (
                                     <div style={{ textAlign: 'center', color: MAROON, fontSize: 13, padding: '16px 0', fontWeight: 700 }}>
@@ -1061,6 +1133,89 @@ export default function BookingFlow() {
                                 Masukkan nama kamu dan instagram untuk pengiriman soft file dan komunikasi lainnya.
                             </p>
                         </div>
+
+                        {/* Active MPC Member Banner & Daily Benefit Option */}
+                        {activeMpcMember && (
+                            <div
+                                style={{
+                                    background: 'linear-gradient(135deg, rgba(98,33,40,0.09) 0%, rgba(44,24,16,0.05) 100%)',
+                                    border: `1.5px solid rgba(98,33,40,0.28)`,
+                                    borderRadius: 18,
+                                    padding: 16,
+                                    marginBottom: 18,
+                                }}
+                            >
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+                                    <span style={{ fontSize: 12, fontWeight: 800, color: MAROON, letterSpacing: '0.06em' }}>
+                                        ★ MÉRA MEMBER CARD AKTIF
+                                    </span>
+                                    <span style={{ fontSize: 11, fontFamily: 'monospace', fontWeight: 700, background: MAROON, color: '#FFF', padding: '2px 8px', borderRadius: 999 }}>
+                                        {activeMpcMember.member_code}
+                                    </span>
+                                </div>
+                                {(state.selectedRoom ?? '').toLowerCase() === 'pas photo' ? (
+                                    <p style={{ margin: 0, fontSize: 12, color: TEXT_SEC }}>
+                                        Benefit harian studio tidak berlaku untuk paket Pas Photo (hanya paket studio reguler).
+                                    </p>
+                                ) : (
+                                    <div>
+                                        <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer', fontSize: 13, color: TEXT }}>
+                                            <input
+                                                type="checkbox"
+                                                checked={claimMpcBenefit}
+                                                onChange={e => setClaimMpcBenefit(e.target.checked)}
+                                                style={{ marginTop: 2, accentColor: MAROON }}
+                                            />
+                                            <span>
+                                                <strong>Klaim Benefit Harian Member Card:</strong>{' '}
+                                                {getDailyBenefitDayType(state.preferredDate) === 'weekday'
+                                                    ? 'Weekday (Sen–Kam) — pilih salah satu:'
+                                                    : 'Weekend (Jum–Min): Free 1 Print'}
+                                                <span style={{ display: 'block', fontSize: 11, color: TEXT_SEC, opacity: 0.75, marginTop: 2 }}>
+                                                    Akan dicatat di booking kamu. Tunjukkan Live Member Card di kasir saat datang.
+                                                </span>
+                                            </span>
+                                        </label>
+                                        {claimMpcBenefit && getDailyBenefitDayType(state.preferredDate) === 'weekday' && (
+                                            <div style={{ display: 'flex', gap: 8, marginTop: 10, paddingLeft: 24, flexWrap: 'wrap' }}>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setWeekdayBenefitChoice('5min')}
+                                                    style={{
+                                                        padding: '6px 12px',
+                                                        borderRadius: 999,
+                                                        fontSize: 12,
+                                                        fontWeight: 700,
+                                                        cursor: 'pointer',
+                                                        border: weekdayBenefitChoice === '5min' ? `1.5px solid ${MAROON}` : '1px solid rgba(44,24,16,0.18)',
+                                                        background: weekdayBenefitChoice === '5min' ? MAROON : '#FFF',
+                                                        color: weekdayBenefitChoice === '5min' ? '#FFF' : TEXT,
+                                                    }}
+                                                >
+                                                    ⏱ Free 5 Menit
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setWeekdayBenefitChoice('1print')}
+                                                    style={{
+                                                        padding: '6px 12px',
+                                                        borderRadius: 999,
+                                                        fontSize: 12,
+                                                        fontWeight: 700,
+                                                        cursor: 'pointer',
+                                                        border: weekdayBenefitChoice === '1print' ? `1.5px solid ${MAROON}` : '1px solid rgba(44,24,16,0.18)',
+                                                        background: weekdayBenefitChoice === '1print' ? MAROON : '#FFF',
+                                                        color: weekdayBenefitChoice === '1print' ? '#FFF' : TEXT,
+                                                    }}
+                                                >
+                                                    🖨 Free 1 Print
+                                                </button>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        )}
 
                         {/* Customer Form */}
                         <div style={{ background: 'rgba(255,255,255,0.7)', border: '1px solid rgba(98,33,40,0.1)', borderRadius: 20, padding: 20, marginBottom: 24 }}>
@@ -1223,9 +1378,9 @@ export default function BookingFlow() {
 
                             {/* QR Code Ticket */}
                             <div style={{ borderTop: '1px dashed rgba(98,33,40,0.2)', paddingTop: 20, textAlign: 'center' }}>
-                                <p style={{ margin: '0 0 10px', fontSize: 11, color: TEXT_SEC, opacity: 0.6 }}>Tunjukkan QR Code ini ke crew studio saat check-in</p>
+                                <p style={{ margin: '0 0 10px', fontSize: 11, color: TEXT_SEC, opacity: 0.6 }}>Scan QR Code ini saat tiba di studio untuk Check-in</p>
                                 <div style={{ background: '#fff', padding: 10, borderRadius: 12, display: 'inline-block', border: '1px solid rgba(0,0,0,0.08)' }}>
-                                    <QRCode value={`MERA-SESSION:${state.sessionId}`} size={120} />
+                                    <QRCode value={`https://meraselfstudio.com/checkin?sid=${encodeURIComponent(state.sessionId || '')}`} size={120} />
                                 </div>
                             </div>
                         </div>
@@ -1235,21 +1390,43 @@ export default function BookingFlow() {
 
                         {/* Action Buttons */}
                         <div style={{ display: 'grid', gap: 10 }}>
+                            {(state.sessionId || state.registrationId) && (
+                                <Link
+                                    href={`/tiket/${encodeURIComponent(state.sessionId || state.registrationId || '')}`}
+                                    style={{
+                                        display: 'block', textAlign: 'center', textDecoration: 'none',
+                                        width: '100%', boxSizing: 'border-box',
+                                        background: MAROON, color: '#fff',
+                                        fontWeight: 800, fontSize: 14, padding: '12px 20px', borderRadius: 999,
+                                    }}
+                                >
+                                    🎫 Buka Halaman Tiket & Status Live
+                                </Link>
+                            )}
+
                             <button onClick={() => {
                                 const ticketId = state.sessionId || state.registrationId
-                                const url = window.location.origin + '/tiket/' + ticketId
-                                navigator.clipboard.writeText(url)
-                                setTicketLinkCopied(true)
-                                setTimeout(() => setTicketLinkCopied(false), 3000)
+                                if (!ticketId) return
+                                const url = `${window.location.origin}/tiket/${encodeURIComponent(ticketId)}`
+                                navigator.clipboard.writeText(url).then(() => {
+                                    setTicketLinkCopied(true)
+                                    setTimeout(() => setTicketLinkCopied(false), 3000)
+                                }).catch(() => {
+                                    alert(`Salin link tiket: ${url}`)
+                                })
                             }} style={{
-                                width: '100%', background: MAROON, color: '#fff',
+                                width: '100%', background: 'rgba(255,255,255,0.85)', color: MAROON,
                                 fontWeight: 800, fontSize: 14, padding: '12px 20px', borderRadius: 999,
-                                border: 'none', cursor: 'pointer'
+                                border: '1px solid rgba(98,33,40,0.25)', cursor: 'pointer'
                             }}>
                                 {ticketLinkCopied ? '✓ Link Tiket Tersalin!' : '📋 Salin Link Tiket'}
                             </button>
 
-                            <button onClick={() => setShowReschedule(true)} style={{
+                            <button onClick={() => {
+                                setRescDate(state.preferredDate || todayISO())
+                                setRescTime('')
+                                setShowReschedule(true)
+                            }} style={{
                                 width: '100%', background: 'rgba(255,255,255,0.8)', color: TEXT,
                                 fontWeight: 700, fontSize: 14, padding: '12px 20px', borderRadius: 999,
                                 border: '1px solid rgba(98,33,40,0.2)', cursor: 'pointer'
@@ -1258,6 +1435,7 @@ export default function BookingFlow() {
                             </button>
 
                             <button onClick={() => {
+                                localStorage.removeItem('mera_ticket_state_v2')
                                 setState(INITIAL)
                                 setStep('studio')
                             }} style={{
@@ -1319,7 +1497,7 @@ export default function BookingFlow() {
                                         <button onClick={() => setShowReschedule(false)} style={{ flex: 1, padding: 12, borderRadius: 999, border: '1px solid rgba(0,0,0,0.15)', background: '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
                                             Batal
                                         </button>
-                                        <button onClick={handleReschedule} disabled={!rescDate || !rescTime || rescLoading || rescAvailableSlots.length === 0} style={{ flex: 1, padding: 12, borderRadius: 999, border: 'none', background: MAROON, color: '#fff', fontWeight: 800, fontSize: 13, cursor: 'pointer', opacity: rescDate && rescTime && !rescLoading && rescAvailableSlots.length > 0 ? 1 : 0.5 }}>
+                                        <button onClick={handleReschedule} disabled={!rescDate || !rescTime || rescLoading || !rescAvailableSlots.includes(rescTime)} style={{ flex: 1, padding: 12, borderRadius: 999, border: 'none', background: MAROON, color: '#fff', fontWeight: 800, fontSize: 13, cursor: 'pointer', opacity: rescDate && rescTime && !rescLoading && rescAvailableSlots.includes(rescTime) ? 1 : 0.5 }}>
                                             {rescLoading ? 'Menyimpan...' : 'Simpan Perubahan'}
                                         </button>
                                     </div>

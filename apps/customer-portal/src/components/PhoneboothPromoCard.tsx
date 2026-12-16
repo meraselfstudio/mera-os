@@ -12,7 +12,7 @@ interface PhoneboothPromoCardProps {
 
 export default function PhoneboothPromoCard({
     title = 'Sambil Nunggu Sesi, Cobain Méra PhoneBooth! 📸',
-    subtitle = 'Ubah foto selfie HP kamu jadi photostrip estetik khas Méra secara instan & 100% gratis tanpa download aplikasi.',
+    subtitle = 'Selfie PhotoStrips - FREE!',
     className = '',
 }: PhoneboothPromoCardProps) {
     return (
@@ -61,7 +61,7 @@ export default function PhoneboothPromoCard({
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'rgba(255, 255, 255, 0.15)', border: '1px solid rgba(255, 255, 255, 0.25)', padding: '5px 14px', borderRadius: 999, marginBottom: 14, backdropFilter: 'blur(8px)' }}>
                 <span style={{ fontSize: 13 }}>✨</span>
                 <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#FFEBEF' }}>
-                    FREE EXPERIENCE · SERU-SERUAN DULU
+                    FREE EXPERIENCE
                 </span>
             </div>
 
