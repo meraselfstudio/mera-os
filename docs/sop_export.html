@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <title>Standart Operational Procedure - Méra SelfStudio</title>
+    <style>
+        @page {
+            size: A4;
+            margin: 15mm 18mm 15mm 18mm;
+        }
+
+        * {
+            box-sizing: border-box;
+            -webkit-print-color-adjust: exact;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            color: #2e1b1f;
+            line-height: 1.45;
+            font-size: 11pt;
+            margin: 0;
+            padding: 0;
+            background: #ffffff;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 2px solid #622128;
+            padding-bottom: 12px;
+            margin-bottom: 16px;
+        }
+
+        .header-title h1 {
+            font-size: 20pt;
+            margin: 0 0 4px 0;
+            color: #622128;
+            font-weight: 800;
+            letter-spacing: -0.5px;
+        }
+
+        .header-title h2 {
+            font-size: 12pt;
+            margin: 0;
+            color: #4a3438;
+            font-weight: 600;
+        }
+
+        .header-logo img {
+            height: 48px;
+            object-fit: contain;
+        }
+
+        .principle-box {
+            background-color: #622128;
+            color: #ffffff;
+            padding: 10px 14px;
+            border-radius: 6px;
+            margin-bottom: 18px;
+            font-size: 9.5pt;
+            line-height: 1.4;
+        }
+
+        .principle-box strong {
+            color: #ffdae0;
+            font-size: 10.5pt;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            display: block;
+            margin-bottom: 3px;
+        }
+
+        .section-title {
+            font-size: 12.5pt;
+            font-weight: 800;
+            color: #ffffff;
+            background-color: #622128;
+            padding: 6px 12px;
+            border-radius: 4px;
+            margin-top: 20px;
+            margin-bottom: 10px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            page-break-after: avoid;
+        }
+
+        .section-subtitle {
+            font-size: 9pt;
+            font-style: italic;
+            color: #666;
+            margin-top: -6px;
+            margin-bottom: 10px;
+        }
+
+        h3 {
+            font-size: 11pt;
+            color: #622128;
+            margin-top: 12px;
+            margin-bottom: 5px;
+            border-bottom: 1px solid #e5dada;
+            padding-bottom: 3px;
+            page-break-after: avoid;
+        }
+
+        ul {
+            margin: 0 0 8px 0;
+            padding-left: 18px;
+        }
+
+        li {
+            margin-bottom: 3px;
+        }
+
+        li strong {
+            color: #2e1b1f;
+        }
+
+        .note-box {
+            background-color: #fcf6f6;
+            border-left: 4px solid #622128;
+            padding: 8px 12px;
+            margin: 8px 0;
+            font-size: 9.5pt;
+            border-radius: 0 4px 4px 0;
+        }
+
+        .note-box strong {
+            color: #622128;
+        }
+
+        .footer {
+            margin-top: 24px;
+            padding-top: 8px;
+            border-top: 1px solid #eee;
+            font-size: 8pt;
+            color: #888;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <div class="header-title">
+            <h1>Standart Operational Procedure</h1>
+            <h2>Méra SelfStudio — Operational & POS Procedure</h2>
+        </div>
+        <div class="header-logo">
+            <img src="../apps/customer-portal/public/mera-logo-maroon.png" alt="Méra SelfStudio Logo">
+        </div>
+    </div>
+
+    <div class="principle-box">
+        <strong>Prinsip Utama: Attention to Detail & Sikap Proaktif</strong>
+        Setiap kru WAJIB peka dan memiliki kejelian (<em>attention to detail</em>) terhadap lingkungan studio. Jika melihat sesuatu yang tidak benar, kotor, atau tidak pada tempatnya (misal: sampah tercecer, aksesoris berantakan, cermin bernoda, kursi miring), WAJIB LANGSUNG DIBENARKAN tanpa menunda atau menunggu diperintah.
+    </div>
+
+    <!-- BAGIAN 1: OPENING -->
+    <div class="section-title">BAGIAN 1: OPENING (KEDATANGAN & PERSIAPAN STUDIO)</div>
+    <div class="section-subtitle">Kesan pertama studio yang bersih, rapi, dan siap operasional dibangun sebelum customer pertama datang.</div>
+
+    <h3>1. Waktu Kedatangan & Ketentuan Penampilan Kru</h3>
+    <ul>
+        <li><strong>Ketepatan Waktu Shift:</strong>
+            <ul>
+                <li><strong>Weekday (Senin – Kamis):</strong> Kru wajib tiba di studio paling lambat pukul <strong>11.30 WIB</strong>.</li>
+                <li><strong>Weekend (Jumat – Minggu):</strong> Kru <em>shift 1 (pagi)</em> wajib tiba pukul <strong>08.30 WIB</strong> dan <em>shift 2 (siang)</em> pukul <strong>14.30 WIB</strong>.</li>
+            </ul>
+        </li>
+        <li><strong>Standar Penampilan Kru:</strong> Berpakaian bebas, rapi, dan estetis/keren. Wajib memakai sepatu tertutup, serta memakai <em>deodorant</em> dan parfum agar tetap segar.</li>
+    </ul>
+
+    <h3>2. Prosedur Absensi Masuk (Clock-In) & Ketentuan Denda</h3>
+    <ul>
+        <li>Buka browser di iMac, masuk ke sistem <strong>POS Dashboard</strong> (<code>os.meraselfstudio.com</code>), lalu buka menu <strong>Backoffice</strong> (<code>/backoffice</code>).</li>
+        <li>Lakukan <strong>Clock-In</strong> dengan menyalakan webcam dan mengambil foto diri secara jelas.</li>
+    </ul>
+    <div class="note-box">
+        <strong>Catatan Penalti & Denda Keterlambatan:</strong>
+        Toleransi keterlambatan diberikan hingga <strong>9 menit</strong> dari jam masuk (misal: 11.39 WIB pada Weekday atau 08.39 WIB / 14.39 WIB pada Weekend). Tepat pada <strong>menit ke-10 keterlambatan</strong> (misal: pukul 11.40 WIB / 08.40 WIB / 14.40 WIB), sistem secara otomatis memotong gaji kru sebesar <strong>Rp 5.000 per blok keterlambatan 10 menit</strong> (berlaku kelipatan). Aturan denda ini berlaku untuk status kru PRO dan tidak berlaku untuk kru <em>INTERN</em>.
+    </div>
+
+    <h3>3. Bersih-Bersih & Persiapan Area (Lobby, Studio, Cafe Teras, Parkiran & Refill)</h3>
+    <ul>
+        <li><strong>Area Depan, Lobby & Cafe Teras:</strong> Sapu dan pel seluruh lantai area depan, lobby, dan area <strong>Cafe Teras</strong>. Bersihkan & tata meja, kursi, cermin besar, dan display pajangan. Bersihkan seluruh kaca pintu masuk dan jendela dari noda dengan cairan pembersih kaca (<em>glass cleaner</em>). Pastikan pewangi ruangan segar.</li>
+        <li><strong>Area Parkiran:</strong> Sapu dan bersihkan area parkiran dari sampah plastik, daun, atau puntung rokok agar area depan studio terlihat rapi dan bersih.</li>
+        <li><strong>Area Studio (Basic Studio, Close Up Room, Pas Photo):</strong> Sapu dan bersihkan area dalam setiap studio. Rapikan seluruh properti foto ke tempat semula. Cek kebersihan <em>background</em> foto dari kotoran atau bekas pijakan.</li>
+        <li><strong>Checklist Refill Bahan & Perlengkapan Wajib:</strong>
+            <ul>
+                <li>Tisu wajah di setiap studio & meja rias.</li>
+                <li>Tisu roll & sabun cair di kamar mandi.</li>
+                <li>Sabun <em>handwash</em> di wastafel.</li>
+                <li><em>Trashbag</em> (kantong sampah) baru di setiap tempat sampah.</li>
+                <li>Cairan pembersih kaca (<em>glass cleaner</em>) & kain lap micro-fiber.</li>
+            </ul>
+        </li>
+    </ul>
+
+    <h3>4. Kesiapan Perangkat & Sistem POS</h3>
+    <ul>
+        <li><strong>Peralatan Elektronik & Fotografi:</strong> Nyalakan sistem pencahayaan (<em>lighting/flash</em>), kamera, monitor display studio, dan printer cetak. Cek stok kertas foto, tinta printer, dan <em>packaging</em> fisik (pastikan cukup min. 2 hari operasional).</li>
+        <li><strong>Akses Sistem Operasional:</strong> Pada iMac, pastikan terhubung ke POS Dashboard (<code>os.meraselfstudio.com</code>) di halaman <strong>Booking Management</strong> (<code>/booking-management</code>). Siapkan HP Android operasional khusus verifikasi mutasi Livin' Mandiri.</li>
+    </ul>
+
+    <!-- BAGIAN 2: OPERASIONAL -->
+    <div class="section-title">BAGIAN 2: OPERASIONAL (CUSTOMER FLOW & SESI FOTO)</div>
+    <div class="section-subtitle">Meliputi seluruh perjalanan customer mulai tiba di studio, sesi foto, transaksi kasir, distribusi, pembersihan studio, hingga pergantian shift.</div>
+
+    <h3>1. Penyambutan Customer (Hospitality 5S)</h3>
+    <ul>
+        <li>Sambut setiap tamu yang datang dengan menerapkan budaya <strong>5S</strong> (<em>Senyum, Salam, Sapa, Sopan, Santun</em>).</li>
+        <li>Tanyakan apakah customer sudah melakukan reservasi <em>online</em> atau hendak <em>walk-in</em>.</li>
+    </ul>
+
+    <h3>2. Alur Check-In & Verifikasi Reservasi</h3>
+    <ul>
+        <li><strong>Customer Walk-In (Langsung Datang):</strong> Arahkan customer untuk membuka situs Customer Portal (<code>meraselfstudio.com</code>) dari HP mereka (atau dibantu via sistem), pilih studio, paket foto, dan jadwal jam yang tersedia hingga melakukan pendaftaran.</li>
+        <li><strong>Customer Reservasi Online:</strong> Minta customer menunjukkan <em>screenshot</em> tiket reservasi dari HP mereka. Buka halaman <strong>Booking Management</strong> (<code>os.meraselfstudio.com/booking-management</code>) di iMac. Cari data reservasi (status <strong>PENDING</strong>).
+            <ul>
+                <li><strong>Verifikasi Tiket ONLINE_QRIS (Kuning / Unverified):</strong> Cek mutasi masuk Rp 50.000 pada Livin' Mandiri HP Android. Jika terverifikasi, klik <strong>Tandai Hadir / Verified</strong> di iMac.</li>
+                <li><strong>Verifikasi Tiket ONLINE_KEEPSLOT (Oranye / Keep Slot):</strong> Langsung klik <strong>Tandai Hadir / Verified</strong> di iMac. Tagihan dilunasi saat <em>checkout</em> akhir. <em>(Slot otomatis EXPIRED jika customer tidak datang lewat 6 jam)</em>.</li>
+            </ul>
+        </li>
+    </ul>
+
+    <h3>3. Briefing Customer Sebelum Sesi</h3>
+    <ul>
+        <li>Arahkan customer ke studio yang sesuai (<strong>Basic Studio</strong>, <strong>Close Up Room</strong>, atau <strong>Pas Photo</strong>).</li>
+        <li>Jelaskan aturan sesi foto: durasi sesi foto & pemilihan foto, cara penggunaan tombol <em>shutter remote control</em>, serta rekomendasi warna <em>background</em>.</li>
+    </ul>
+
+    <h3>4. Pelaksanaan Sesi Foto & Emotional Window</h3>
+    <ul>
+        <li><strong>Mulai Sesi (Buka Transaksi):</strong> Di sistem <strong>Booking Management</strong>, ubah status reservasi customer dari <strong>VERIFIED</strong> menjadi <strong>PROCESSED</strong>. Sistem otomatis membuat sesi <strong>Transaksi Aktif</strong> (<em>Active Transaction</em>).</li>
+        <li><strong>Sesi Foto & Timer:</strong> Jalankan <em>timer</em> sesuai durasi paket. Masuk sejenak ke studio untuk tes foto percobaan & memasang <em>preset</em>, lalu tinggalkan ruangan agar customer leluasa.</li>
+        <li><strong>Selesai Sesi Foto:</strong> Saat <em>timer</em> berbunyi, informasikan bahwa sesi foto utama selesai. Ekspor seluruh foto dari kamera ke sistem pemilihan foto.</li>
+    </ul>
+    <div class="note-box">
+        <strong>SOP Upselling Wajib (The Emotional Window):</strong>
+        Sambil customer memilih foto yang akan dicetak, ajak mengobrol santai mengenai kesan mereka berfoto di Méra. <strong>WAJIB</strong> tawarkan <em>Add-Ons</em> tambahan (cetak foto ekstra, bingkai/frame, atau varian warna cetak). Jika customer menambah item <em>Add-On</em>, masukkan item tersebut langsung ke dalam <strong>Transaksi Aktif</strong> customer di iMac.
+    </div>
+
+    <h3>5. Proses Kasir, Pembayaran & Distribusi</h3>
+    <ul>
+        <li><strong>Proses Kasir (Checkout):</strong> Buka <strong>Transaksi Aktif</strong> customer di <strong>Booking Management</strong> (<code>os.meraselfstudio.com/booking-management</code>). Pastikan semua paket & <em>Add-Ons</em> terinput. Masukkan potongan diskon jika ada (wajib sertakan alasan diskon). Tanyakan metode pembayaran (<strong>Cash</strong>, <strong>Transfer</strong>, atau <strong>QRIS</strong>). Selesaikan pembayaran hingga status berubah menjadi <strong>PAID</strong>.</li>
+        <li><strong>Distribusi Cetak Fisik:</strong> Print foto sesuai paket/Add-On. <em>Generate</em> dan cetak Receipt/Struk JPG langsung dari sistem iMac (fitur <em>Receipt Preview</em>). Masukkan foto cetak & struk ke dalam <em>packaging</em> resmi Méra, lalu serahkan kepada customer dengan ramah.</li>
+        <li><strong>Distribusi Soft File Digital:</strong> Unggah seluruh <em>soft file</em> foto ke Google Drive dengan format folder: <code>(Tanggal) - (Nama Customer)</code>. Kirimkan <em>link</em> Google Drive <strong>hanya melalui DM Instagram</strong> <code>@mera.selfstudio</code> menggunakan <em>template message</em> sistem.</li>
+    </ul>
+
+    <h3>6. Pembersihan Studio, Pengecekan Kamar Mandi & Pasca-Sesi</h3>
+    <ul>
+        <li><strong>Pembersihan Studio Pasca-Sesi:</strong> Setelah customer keluar, <strong>segera bersihkan studio</strong>: rapikan properti ke tempat semula, bersihkan lantai studio, dan pastikan kondisi alat (kamera, lampu, remote) aman.</li>
+        <li><strong>Pengecekan Berkala Kamar Mandi:</strong> Lakukan pengecekan & pembersihan kamar mandi secara berkala (minimal setiap 2 jam sekali atau setelah pemakaian padat). Pastikan lantai tidak becek/licin, serta tisu roll & sabun mandi selalu terisi penuh.</li>
+        <li><strong>Insiden & Kerusakan:</strong> Jika ada kerusakan properti/background, komunikasikan secara ramah merujuk pada Aturan Studio. Jika terjadi gangguan teknis alat saat sesi, berikan <em>Compliment</em> (tambahan waktu/print) dan laporkan ke grup WA internal.</li>
+    </ul>
+
+    <h3>7. Prosedur Pergantian Shift & Mini-Closing (Khusus Weekend / 14.30 WIB)</h3>
+    <ul>
+        <li><strong>Pembersihan & Mini-Closing oleh Kru Shift 1:</strong> Sebelum pergantian shift (pukul 14.00 – 14.30 WIB), Kru Shift 1 WAJIB melakukan pembersihan mini-closing: menyapu & mengepel studio, merapikan area lobby, cafe teras, parkiran, serta pembersihan kamar mandi. Lakukan <em>refill</em> tisu studio, tisu roll, sabun, dan kantong sampah (<em>trashbag</em>) agar kru Shift 2 siap beroperasi tanpa hambatan. Kru Shift 1 melakukan <strong>Clock-Out</strong> di menu Backoffice (<code>os.meraselfstudio.com/backoffice</code>) saat pergantian shift.</li>
+        <li><strong>Absensi Kru Shift 2:</strong> Kru Shift 2 (14.30 – 21.00 WIB) wajib hadir paling lambat pukul <strong>14.30 WIB</strong> dan melakukan <strong>Clock-In</strong> via foto webcam. <em>(Toleransi 9 menit, tepat 14.40 WIB denda Rp 5.000/10m dipotong otomatis)</em>.</li>
+        <li><strong>Serah Terima Operasional & Uang Kas (Handover):</strong> Hitung fisik uang kas (<em>cash count</em>) di laci kasir bersama antara kru Shift 1 & Shift 2 untuk memastikan kesesuaian dengan transaksi <em>Cash</em> di sistem. Serahkan data transaksi berjalan (sesi foto aktif, antrean cetak, atau soft file yang belum selesai). Briefing singkat mengenai kondisi alat studio, kebersihan ruangan, dan sisa stok bahan fisik (kertas foto, tinta, packaging) kepada kru Shift 2.</li>
+    </ul>
+
+    <!-- BAGIAN 3: CLOSING -->
+    <div class="section-title">BAGIAN 3: CLOSING (PENUTUPAN OPERASIONAL STUDIO)</div>
+    <div class="section-subtitle">Prosedur yang dilakukan secara tertib saat jam operasional studio berakhir.</div>
+
+    <h3>1. Pengecekan Akhir Seluruh Area Studio</h3>
+    <ul>
+        <li>Pastikan seluruh sesi foto customer telah selesai dan tidak ada customer atau barang pribadi yang tertinggal di seluruh ruangan (<strong>Lobby, Basic Studio, Close Up Room, Pas Photo, Cafe Teras, Parkiran</strong>). Lakukan penyisiran dan pembersihan akhir.</li>
+    </ul>
+
+    <h3>2. Pengembalian Properti, Penataan Ulang & Refill Akhir</h3>
+    <ul>
+        <li>Kembalikan seluruh properti foto, kursi, dan aksesoris ke posisi standar <em>opening</em>. Bersihkan area <em>front desk</em> dan rapikan sisa bahan cetak/packaging. Lakukan <em>refill</em> ulang seluruh perlengkapan (tisu studio, tisu roll, sabun mandi, sabun handwash, trashbag) untuk persiapan operasional besok pagi.</li>
+    </ul>
+
+    <h3>3. Pemutusan & Pengamanan Perangkat Elektronik</h3>
+    <ul>
+        <li>Matikan komputer iMac dengan aman (<em>shut down</em>), seluruh peralatan fotografi (kamera, lampu studio, printer cetak), pendingin ruangan (AC), kipas angin, serta lampu penerangan di studio, lobby, cafe teras, dan parkiran.</li>
+    </ul>
+
+    <h3>4. Rekapitulasi Harian (Finance & Transaksi) & Pelaporan Stok</h3>
+    <div class="note-box">
+        <strong>Prosedur Rekapitulasi Keuangan Harian (Finance Recap):</strong>
+        <ol style="margin: 4px 0; padding-left: 20px;">
+            <li>Buka menu <strong>Backoffice</strong> (<code>/backoffice</code>) pada halaman <em>Finance Dashboard</em> di <code>os.meraselfstudio.com</code>.</li>
+            <li>Periksa total omzet harian transaksi berstatus <strong>PAID</strong> (Cash, QRIS, Transfer).</li>
+            <li>Lakukan hitung fisik (<em>cash count</em>) uang di laci kasir dan pastikan cocok dengan <em>Total Cash</em> sistem.</li>
+            <li>Cocokkan mutasi QRIS & Transfer dengan aplikasi bank (Livin' Mandiri).</li>
+            <li>Pastikan pengeluaran operasional/kas kecil (jika ada) sudah diinput di menu <em>Expenses</em>.</li>
+            <li>Kirimkan laporan rekap harian (Cash, QRIS/Transfer, Diskon, Expenses, Total Omzet) ke grup WA internal/Owner.</li>
+        </ol>
+    </div>
+    <ul>
+        <li><strong>Pelaporan Stok:</strong> Cek sisa stok fisik kertas foto, tinta, dan packaging. Jika menipis, sertakan catatan pada pesan laporan penutupan di grup WA.</li>
+    </ul>
+
+    <h3>5. Absensi Keluar Kru (Clock-Out) & Penguncian Studio</h3>
+    <ul>
+        <li>Buka menu <strong>Backoffice</strong> (<code>/backoffice</code>) pada <code>os.meraselfstudio.com</code> dan lakukan <strong>Clock-Out</strong> menggunakan foto webcam.</li>
+        <li>Matikan saklar listrik utama yang tidak diperlukan, kunci seluruh pintu studio rapat-rapat, dan pastikan area luar studio dan parkiran aman sebelum pulang.</li>
+    </ul>
+
+    <div class="footer">
+        Standart Operational Procedure — Méra SelfStudio © 2026 | Document Generated for Méra OS 2.0
+    </div>
+
+</body>
+</html>

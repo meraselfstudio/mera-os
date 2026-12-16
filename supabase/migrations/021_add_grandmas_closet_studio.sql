@@ -65,5 +65,5 @@ VALUES (
     FALSE,
     TRUE,
     'qty',
-    '1-2 orang • 10 menit sesi foto • sesi foto di dalam lemari • unlimited jepret • free 1 print special frame • soft files berwarna'
+    '1-2 orang • 10 menit sesi foto • foto di dalam lemari • unlimited jepret • free 1 print special frame • soft files berwarna'
 );
