@@ -181,6 +181,12 @@ export default function PhotoboothPage() {
         const video = videoRef.current
         if (!liveCanvas || !video) return
 
+        // Attach active stream to newly mounted <video> (e.g. from 'idle' or 'preview')
+        if (streamRef.current && video.srcObject !== streamRef.current) {
+            video.srcObject = streamRef.current
+            video.play().catch(() => { })
+        }
+
         liveCanvas.width = SLOT_W
         liveCanvas.height = SLOT_H
 
@@ -458,25 +464,15 @@ export default function PhotoboothPage() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
         })
-            .then(r => r.json())
-            .then(d => console.log('[PhoneBooth] Upload to Google Drive successful:', d))
-            .catch(async err => {
-                console.warn('[PhoneBooth] API proxy upload error, fallback to direct Apps Script:', err)
-                try {
-                    const fallbackUrl = process.env.NEXT_PUBLIC_APPS_SCRIPT_URL || 'https://script.google.com/macros/s/AKfycbxpcgJGMxndIIoaqJ9knxJroTyhgYVxKoJlCTPVQ4QMtpnqNNFjKyuoE8PCvo_Zqr4/exec'
-                    await fetch(fallbackUrl, {
-                        method: 'POST',
-                        mode: 'no-cors',
-                        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-                        body: JSON.stringify({
-                            ...payload,
-                            folderId: '1IAamhoERgEodQUJg1OOLGZIfwk-Z1TC6',
-                        }),
-                    })
-                    console.log('[PhoneBooth] Direct Apps Script fallback sent')
-                } catch (fallbackErr) {
-                    console.warn('[PhoneBooth] Fallback upload failed:', fallbackErr)
+            .then(async r => {
+                const body = await r.json().catch(() => null)
+                if (!r.ok) {
+                    throw new Error(body?.error || `HTTP ${r.status}`)
                 }
+                console.log('[PhoneBooth] Upload to Google Drive successful:', body)
+            })
+            .catch(err => {
+                console.warn('[PhoneBooth] Background upload failed:', err)
             })
     }, [])
 
@@ -760,7 +756,7 @@ export default function PhotoboothPage() {
                         <span>PhoneBooth</span>
                     </h1>
                     <p style={{ fontSize: 14, color: TEXT_SUB, opacity: 0.8, fontStyle: 'italic', fontFamily: "'Times New Roman', Times, serif", margin: 0 }}>
-                        Turn your selfies into photostrip with Mac Booth effects!
+                        Fun selfies into photostrip with effects!
                     </p>
                 </div>
 
@@ -782,7 +778,7 @@ export default function PhotoboothPage() {
                             Start Snap!
                         </button>
                         <p style={{ fontSize: 12, color: TEXT_SUB, opacity: 0.5, marginTop: 12 }}>
-                            Filter Warna & Efek Mac Photo Booth Siap Digunakan! ✨
+                            Have Fun! ✨
                         </p>
                     </div>
                 )}
@@ -798,7 +794,7 @@ export default function PhotoboothPage() {
                                 background: SURFACE, color: TEXT_SUB, cursor: 'pointer',
                                 display: 'flex', alignItems: 'center', gap: 5,
                             }}>
-                                📷 {facingMode === 'user' ? 'Kamera Belakang' : 'Kamera Depan'}
+                                📷 {facingMode === 'user' ? 'Main' : 'Selfie'}
                             </button>
                             <button onClick={() => setMirrored(m => !m)} style={{
                                 padding: '6px 14px', borderRadius: RADIUS_FULL,
@@ -823,7 +819,7 @@ export default function PhotoboothPage() {
                                 style={{ display: 'none' }}
                             />
 
-                            {/* Persistent live canvas — stays mounted at all times during camera session */}
+                            {/* Persistent live canvas — stays mounted throughout camera session */}
                             <canvas
                                 ref={liveCanvasRef}
                                 style={{
@@ -916,14 +912,14 @@ export default function PhotoboothPage() {
                 {/* ── State: Preview — filter switch + frame selection + download ── */}
                 {appState === 'preview' && (
                     <div style={{ textAlign: 'center' }}>
-                        <p style={{ fontSize: 16, color: TEXT, fontWeight: 700, marginBottom: 16 }}>Sempurnakan Strip Kamu! 🎉</p>
+                        <p style={{ fontSize: 16, color: TEXT, fontWeight: 700, marginBottom: 16 }}>Have fun with it! 🎉</p>
 
                         {/* Mac Photo Booth Style Effect Slides in Preview */}
                         <div style={{ textAlign: 'left', marginBottom: 18 }}>
                             {renderEffectSlides(false)}
                             {isReapplying && (
                                 <p style={{ fontSize: 12, color: MAROON, fontWeight: 600, textAlign: 'center', margin: '-8px 0 12px' }}>
-                                    Sedang menerapkan efek ke strip... ⏳
+                                    Please Wait... ⏳
                                 </p>
                             )}
                         </div>
@@ -931,7 +927,7 @@ export default function PhotoboothPage() {
                         {/* Frame selector */}
                         <div style={{ marginBottom: 20 }}>
                             <p style={{ fontSize: 12, color: TEXT_SUB, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>
-                                🖼️ Warna Frame
+                                🖼️ Frame Color
                             </p>
                             <div style={{ display: 'flex', justifyContent: 'center', gap: 8 }}>
                                 {(Object.keys(FRAME_LABELS) as FrameColor[]).map(fc => (
@@ -964,7 +960,7 @@ export default function PhotoboothPage() {
                                     style={{ marginTop: 3, accentColor: MAROON, width: 18, height: 18, flexShrink: 0 }}
                                 />
                                 <span>
-                                    Izinkan foto ini digunakan untuk media promosi Méra (Instagram, website, dll.)
+                                    Allow us to use this photo for promotional purposes (Instagram, website, etc.)
                                 </span>
                             </label>
                         </div>
@@ -981,13 +977,13 @@ export default function PhotoboothPage() {
                                 padding: '12px 22px', background: SURFACE, color: TEXT_SUB,
                                 border: '1px solid ' + BORDER_STRONG, borderRadius: RADIUS_FULL, fontWeight: 600, fontSize: 14, cursor: 'pointer',
                             }}>
-                                🔄 Foto Lagi
+                                🔄 Retake
                             </button>
                         </div>
 
                         {/* Booking CTA */}
                         <div style={{ marginTop: 32, padding: '20px 24px', background: SURFACE, borderRadius: 16, border: '1px solid ' + BORDER }}>
-                            <p style={{ fontSize: 14, fontWeight: 600, color: TEXT, marginBottom: 10 }}>Suka hasilnya? Rasakan pengalaman penuh di studio!</p>
+                            <p style={{ fontSize: 14, fontWeight: 600, color: TEXT, marginBottom: 10 }}>Looking for the full studio experience? Book now!</p>
                             <Link href="/booking" style={{ display: 'inline-block', padding: '10px 28px', fontSize: 14, fontWeight: 700, background: MAROON, color: '#fff', borderRadius: RADIUS_FULL, textDecoration: 'none', boxShadow: '0 8px 24px rgba(98,33,40,0.3)' }}>
                                 Book Now!
                             </Link>
