@@ -4,6 +4,7 @@ import Link from 'next/link'
 import Image from 'next/image'
 import styles from './LandingPage.module.css'
 import PhotoStrip from './PhotoStrip'
+import { useLanguage } from '../lib/i18n'
 
 type LandingPhoto = {
     src: string
@@ -24,6 +25,7 @@ const FALLBACK_PHOTOS: LandingPhoto[] = [
 
 export default function LandingPage({ photos, fontClassName }: LandingPageProps) {
     const base = photos.length > 0 ? photos : FALLBACK_PHOTOS
+    const { tr } = useLanguage()
 
     return (
         <main className={`${styles.landing} ${fontClassName}`}>
@@ -32,8 +34,8 @@ export default function LandingPage({ photos, fontClassName }: LandingPageProps)
                 <div style={{ display: 'flex', gap: 18, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
                     <Link href="/member" style={{ fontSize: 12.5, color: '#622128', textDecoration: 'none', fontWeight: 800, background: 'rgba(98, 33, 40, 0.1)', padding: '4px 11px', borderRadius: 999 }}>Member</Link>
                     <Link href="/photobooth" style={{ fontSize: 13, color: '#4a3438', textDecoration: 'none', fontWeight: 600, opacity: 0.7 }}>PhoneBooth</Link>
-                    <Link href="/pricelist" style={{ fontSize: 13, color: '#4a3438', textDecoration: 'none', fontWeight: 600, opacity: 0.7 }}>Pricelist</Link>
-                    <Link href="/cara-booking" style={{ fontSize: 13, color: '#4a3438', textDecoration: 'none', fontWeight: 600, opacity: 0.7 }}>How to Book?</Link>
+                    <Link href="/pricelist" style={{ fontSize: 13, color: '#4a3438', textDecoration: 'none', fontWeight: 600, opacity: 0.7 }}>{tr('Daftar Harga', 'Pricelist')}</Link>
+                    <Link href="/cara-booking" style={{ fontSize: 13, color: '#4a3438', textDecoration: 'none', fontWeight: 600, opacity: 0.7 }}>{tr('Cara Booking?', 'How to Book?')}</Link>
                 </div>
             </nav>
 
@@ -47,11 +49,11 @@ export default function LandingPage({ photos, fontClassName }: LandingPageProps)
                     className={styles.brand}
                 />
                 <h1 className={styles.title}>
-                    Experience the Fun<br />All by Yourself!
+                    {tr('Rasakan Serunya', 'Experience the Fun')}<br />{tr('Foto Sendiri di Méra!', 'All by Yourself!')}
                 </h1>
-                <p className={styles.tagline}>Finest Self Photo Studio in Town</p>
-                <p className={styles.subTagline}>Give You a Space to Be Real You!</p>
-                <Link href="/booking" className={styles.cta}>Book Now!</Link>
+                <p className={styles.tagline}>{tr('Self Photo Studio Terbaik di Mojokerto', 'Finest Self Photo Studio in Town')}</p>
+                <p className={styles.subTagline}>{tr('Ruang Bebas untuk Jadi Dirimu Sendiri!', 'Give You a Space to Be Real You!')}</p>
+                <Link href="/booking" className={styles.cta}>{tr('Booking Sekarang!', 'Book Now!')}</Link>
             </div>
 
             <div className={styles.stripSection}>
@@ -76,8 +78,7 @@ export default function LandingPage({ photos, fontClassName }: LandingPageProps)
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'rgba(255, 255, 255, 0.15)', border: '1px solid rgba(255, 255, 255, 0.25)', padding: '5px 14px', borderRadius: 999, marginBottom: 12, backdropFilter: 'blur(8px)' }}>
                         <span style={{ fontSize: 13 }}>✨</span>
                         <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#FFEBEF' }}>
-                            TRY IT FOR FREE
-
+                            {tr('COBA GRATIS', 'TRY IT FOR FREE')}
                         </span>
                     </div>
 
@@ -85,10 +86,15 @@ export default function LandingPage({ photos, fontClassName }: LandingPageProps)
                         <Image src="/mera-logo-white.png" alt="Méra" width={100} height={36} className={styles.photoboothLogo} />
                         <span>PhoneBooth</span>
                     </h2>
-                    <p className={styles.photoboothTagline}>Turn your selfies into photostrip!</p>
+                    <p className={styles.photoboothTagline}>{tr('Ubah selfiemu jadi photostrip kece!', 'Turn your selfies into photostrip!')}</p>
 
                     <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 6, maxWidth: 360, margin: '0 auto 20px' }}>
-                        {['⚡️ Unlimited Snap', '🎞️ 3 Méra Frame', '✨ Filter', '📲 Save & Share'].map((f, i) => (
+                        {[
+                            tr('⚡️ Jepret Sepuasnya', '⚡️ Unlimited Snap'),
+                            tr('🎞️ 3 Frame Méra', '🎞️ 3 Méra Frame'),
+                            '✨ Filter',
+                            tr('📲 Simpan & Bagikan', '📲 Save & Share'),
+                        ].map((f, i) => (
                             <span key={i} style={{ fontSize: 11, fontWeight: 600, background: 'rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.95)', padding: '4px 10px', borderRadius: 999, border: '1px solid rgba(255,255,255,0.15)' }}>
                                 {f}
                             </span>
@@ -112,7 +118,7 @@ export default function LandingPage({ photos, fontClassName }: LandingPageProps)
                         </Link>
                     </div>
 
-                    <Link href="/photobooth" className={styles.photoboothCta}>📸 Free Photostrip! →</Link>
+                    <Link href="/photobooth" className={styles.photoboothCta}>{tr('📸 Photostrip Gratis! →', '📸 Free Photostrip! →')}</Link>
                 </section>
 
                 {/* Méra Member Card section */}
@@ -131,7 +137,7 @@ export default function LandingPage({ photos, fontClassName }: LandingPageProps)
                         Méra Member Card
                     </h2>
                     <p style={{ margin: '0 auto 18px', fontSize: 13, color: '#4a3438', opacity: 0.85, maxWidth: 360, lineHeight: 1.5 }}>
-                        SNAP more, SIP more and SAVE more.
+                        {tr('Makin sering FOTO, makin sering NGOPI, makin HEMAT.', 'SNAP more, SIP more and SAVE more.')}
                     </p>
 
                     {/* Bento Benefits Showcase */}
@@ -161,10 +167,13 @@ export default function LandingPage({ photos, fontClassName }: LandingPageProps)
                             <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: '0.12em', color: '#F5D08A', textTransform: 'uppercase', position: 'relative' }}>
                             </div>
                             <div style={{ fontSize: 16, fontWeight: 800, marginTop: 6, lineHeight: 1.2, letterSpacing: '0.01em', position: 'relative' }}>
-                                STUDIO TREATS
+                                {tr('BONUS STUDIO', 'STUDIO TREATS')}
                             </div>
                             <div style={{ fontSize: 12, color: 'rgba(250,247,244,0.88)', marginTop: 5, lineHeight: 1.5, position: 'relative' }}>
-                                Get Free +5 Minutes Extra Time for Photo Session and Free 1 Print — plus a Free Birthday Session special on Your Birthday!
+                                {tr(
+                                    'Gratis +5 Menit Tambahan Sesi Foto & Gratis 1 Print — plus Gratis Sesi Foto spesial di Hari Ulang Tahunmu!',
+                                    'Get Free +5 Minutes Extra Time for Photo Session and Free 1 Print — plus a Free Birthday Session special on Your Birthday!',
+                                )}
                             </div>
                         </div>
 
@@ -184,10 +193,10 @@ export default function LandingPage({ photos, fontClassName }: LandingPageProps)
                             <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: '0.12em', color: '#F5D08A', textTransform: 'uppercase', position: 'relative' }}>
                             </div>
                             <div style={{ fontSize: 16, fontWeight: 800, marginTop: 6, lineHeight: 1.2, letterSpacing: '0.01em', position: 'relative' }}>
-                                MÉRA HAUSE 10% DISCOUNT
+                                {tr('DISKON 10% MÉRA HAUSE', 'MÉRA HAUSE 10% DISCOUNT')}
                             </div>
                             <div style={{ fontSize: 12, color: 'rgba(250,247,244,0.88)', marginTop: 5, lineHeight: 1.5, position: 'relative' }}>
-                                Get 10% Discount for your daily coffee — every day at Méra Hause!
+                                {tr('Nikmati Diskon 10% untuk kopi harianmu — setiap hari di Méra Hause!', 'Get 10% Discount for your daily coffee — every day at Méra Hause!')}
                             </div>
                         </div>
 
@@ -204,10 +213,10 @@ export default function LandingPage({ photos, fontClassName }: LandingPageProps)
                             >
                                 <div style={{ fontSize: 20, marginBottom: 6 }}>✨</div>
                                 <div style={{ fontSize: 12.5, fontWeight: 800, color: '#622128', lineHeight: 1.25, letterSpacing: '0.02em' }}>
-                                    FREE AVATAR PHOTO SESSION
+                                    {tr('GRATIS SESI FOTO AVATAR', 'FREE AVATAR PHOTO SESSION')}
                                 </div>
                                 <div style={{ fontSize: 11, color: '#4a3438', opacity: 0.8, marginTop: 5, lineHeight: 1.45 }}>
-                                    Get a Free 5 Minutes of Avatar Photo Session for your Member Card.
+                                    {tr('Gratis 5 menit sesi foto avatar resmi untuk Member Card-mu.', 'Get a Free 5 Minutes of Avatar Photo Session for your Member Card.')}
                                 </div>
                             </div>
 
@@ -222,10 +231,10 @@ export default function LandingPage({ photos, fontClassName }: LandingPageProps)
                             >
                                 <div style={{ fontSize: 20, marginBottom: 6 }}>🎁</div>
                                 <div style={{ fontSize: 12.5, fontWeight: 800, color: '#622128', lineHeight: 1.25, letterSpacing: '0.02em' }}>
-                                    COLLECT STAMPS, GET THE PRIZE!
+                                    {tr('KUMPULKAN STAMP, DAPAT HADIAH!', 'COLLECT STAMPS, GET THE PRIZE!')}
                                 </div>
                                 <div style={{ fontSize: 11, color: '#4a3438', opacity: 0.8, marginTop: 5, lineHeight: 1.45 }}>
-                                    Redeem stamps for Free Drinks, Free Photo Sessions, Merch &amp; VIP!
+                                    {tr('Tukar stamp jadi Minuman Gratis, Sesi Foto Gratis, Merch & VIP!', 'Redeem stamps for Free Drinks, Free Photo Sessions, Merch & VIP!')}
                                 </div>
                             </div>
                         </div>
@@ -247,10 +256,10 @@ export default function LandingPage({ photos, fontClassName }: LandingPageProps)
                             }}
                         >
                             <span>
-                                Join for <strong style={{ color: '#622128' }}>Rp 50.000</strong> / 90 days
+                                {tr('Gabung hanya ', 'Join for ')}<strong style={{ color: '#622128' }}>Rp 50.000</strong> / {tr('90 hari', '90 days')}
                             </span>
                             <span style={{ fontSize: 11, color: '#622128', fontWeight: 700 }}>
-                                Renew from Rp 30.000
+                                {tr('Perpanjang mulai Rp 30.000', 'Renew from Rp 30.000')}
                             </span>
                         </div>
                     </div>
@@ -273,7 +282,7 @@ export default function LandingPage({ photos, fontClassName }: LandingPageProps)
                                 boxShadow: '0 6px 18px rgba(98, 33, 40, 0.24)',
                             }}
                         >
-                            Join Member →
+                            {tr('Daftar Member →', 'Join Member →')}
                         </Link>
                     </div>
                 </section>
@@ -283,7 +292,7 @@ export default function LandingPage({ photos, fontClassName }: LandingPageProps)
                     {/* Section header */}
                     <div style={{ textAlign: 'center', marginBottom: 16 }}>
                         <p style={{ margin: 30, fontSize: 11, fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.5)' }}></p>
-                        <h2 style={{ margin: '4px 0 2px', fontFamily: 'Times New Roman Condensed, Times New Roman, Times, serif', fontStyle: 'italic', fontSize: 22, fontWeight: 800, color: '#622128', lineHeight: 1.2 }}>Our Location</h2>
+                        <h2 style={{ margin: '4px 0 2px', fontFamily: 'Times New Roman Condensed, Times New Roman, Times, serif', fontStyle: 'italic', fontSize: 22, fontWeight: 800, color: '#622128', lineHeight: 1.2 }}>{tr('Lokasi Kami', 'Our Location')}</h2>
                         <p style={{ margin: 10, fontSize: 10, color: '#622128' }}>Jalan Sawunggaling no.4, Magersari, Mojokerto</p>
                     </div>
 
@@ -325,7 +334,7 @@ export default function LandingPage({ photos, fontClassName }: LandingPageProps)
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                             <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" fill="white" />
                         </svg>
-                        OTW ke Méra
+                        {tr('OTW ke Méra', 'Get Directions')}
                     </a>
                 </div>
 

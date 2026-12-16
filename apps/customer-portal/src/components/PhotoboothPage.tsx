@@ -14,6 +14,7 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
+import { useLanguage } from '@/lib/i18n'
 import {
     type ColorTone,
     type WarpEffect,
@@ -80,6 +81,7 @@ function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: num
 }
 
 export default function PhotoboothPage() {
+    const { tr } = useLanguage()
     const videoRef = useRef<HTMLVideoElement>(null)
     const liveCanvasRef = useRef<HTMLCanvasElement>(null)
     const cropCanvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -742,8 +744,8 @@ export default function PhotoboothPage() {
                     <Image src="/mera-logo-maroon.png" alt="Méra" width={80} height={28} style={{ height: 20, width: 'auto' }} />
                 </Link>
                 <div style={{ display: 'flex', gap: 20, alignItems: 'center' }}>
-                    <Link href="/pricelist" style={{ fontSize: 13, color: TEXT_SUB, textDecoration: 'none', fontWeight: 600, opacity: 0.7 }}>Pricelist</Link>
-                    <Link href="/booking" style={{ fontSize: 13, color: TEXT_SUB, textDecoration: 'none', fontWeight: 600, opacity: 0.7 }}>Book</Link>
+                    <Link href="/pricelist" style={{ fontSize: 13, color: TEXT_SUB, textDecoration: 'none', fontWeight: 600, opacity: 0.7 }}>{tr('Daftar Harga', 'Pricelist')}</Link>
+                    <Link href="/booking" style={{ fontSize: 13, color: TEXT_SUB, textDecoration: 'none', fontWeight: 600, opacity: 0.7 }}>{tr('Booking', 'Book')}</Link>
                 </div>
             </nav>
 
@@ -756,7 +758,7 @@ export default function PhotoboothPage() {
                         <span>PhoneBooth</span>
                     </h1>
                     <p style={{ fontSize: 14, color: TEXT_SUB, opacity: 0.8, fontStyle: 'italic', fontFamily: "'Times New Roman', Times, serif", margin: 0 }}>
-                        Fun selfies into photostrip with effects!
+                        {tr('Ubah selfiemu jadi photostrip kece dengan efek!', 'Fun selfies into photostrip with effects!')}
                     </p>
                 </div>
 
@@ -775,10 +777,10 @@ export default function PhotoboothPage() {
                             <Image src="/mera-photostrips-maroon.jpg" alt="" width={602} height={1795} style={{ width: 52, height: 'auto', borderRadius: 3, transform: 'rotate(3deg)' }} />
                         </div>
                         <button onClick={() => startCamera()} style={{ padding: '14px 44px', background: MAROON, color: '#fff', border: 'none', borderRadius: RADIUS_FULL, fontWeight: 700, fontSize: 16, letterSpacing: '0.02em', cursor: 'pointer', boxShadow: '0 10px 28px rgba(98,33,40,0.35)' }}>
-                            Start Snap!
+                            {tr('Mulai Jepret!', 'Start Snap!')}
                         </button>
                         <p style={{ fontSize: 12, color: TEXT_SUB, opacity: 0.5, marginTop: 12 }}>
-                            Have Fun! ✨
+                            {tr('Selamat bersenang-senang! ✨', 'Have Fun! ✨')}
                         </p>
                     </div>
                 )}
@@ -855,7 +857,7 @@ export default function PhotoboothPage() {
                             {appState === 'countdown' && countdown > 0 && (
                                 <div style={{ position: 'absolute', inset: 0, zIndex: 20, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.4)' }}>
                                     <div style={{ fontSize: 72, fontWeight: 900, color: '#fff', lineHeight: 1, animation: 'pb-pop 0.5s both' }}>{countdown}</div>
-                                    <p style={{ color: 'rgba(255,255,255,0.8)', fontSize: 14, marginTop: 8 }}>Foto {currentShot} dari {PHOTO_COUNT}</p>
+                                    <p style={{ color: 'rgba(255,255,255,0.8)', fontSize: 14, marginTop: 8 }}>{tr(`Foto ${currentShot} dari ${PHOTO_COUNT}`, `Photo ${currentShot} of ${PHOTO_COUNT}`)}</p>
                                 </div>
                             )}
 
@@ -912,14 +914,14 @@ export default function PhotoboothPage() {
                 {/* ── State: Preview — filter switch + frame selection + download ── */}
                 {appState === 'preview' && (
                     <div style={{ textAlign: 'center' }}>
-                        <p style={{ fontSize: 16, color: TEXT, fontWeight: 700, marginBottom: 16 }}>Have fun with it! 🎉</p>
+                        <p style={{ fontSize: 16, color: TEXT, fontWeight: 700, marginBottom: 16 }}>{tr('Keren! Ini hasil photostripmu 🎉', 'Have fun with it! 🎉')}</p>
 
                         {/* Mac Photo Booth Style Effect Slides in Preview */}
                         <div style={{ textAlign: 'left', marginBottom: 18 }}>
                             {renderEffectSlides(false)}
                             {isReapplying && (
                                 <p style={{ fontSize: 12, color: MAROON, fontWeight: 600, textAlign: 'center', margin: '-8px 0 12px' }}>
-                                    Please Wait... ⏳
+                                    {tr('Mohon tunggu... ⏳', 'Please Wait... ⏳')}
                                 </p>
                             )}
                         </div>
@@ -927,7 +929,7 @@ export default function PhotoboothPage() {
                         {/* Frame selector */}
                         <div style={{ marginBottom: 20 }}>
                             <p style={{ fontSize: 12, color: TEXT_SUB, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>
-                                🖼️ Frame Color
+                                {tr('🖼️ Warna Frame', '🖼️ Frame Color')}
                             </p>
                             <div style={{ display: 'flex', justifyContent: 'center', gap: 8 }}>
                                 {(Object.keys(FRAME_LABELS) as FrameColor[]).map(fc => (
@@ -960,7 +962,10 @@ export default function PhotoboothPage() {
                                     style={{ marginTop: 3, accentColor: MAROON, width: 18, height: 18, flexShrink: 0 }}
                                 />
                                 <span>
-                                    Allow us to use this photo for promotional purposes (Instagram, website, etc.)
+                                    {tr(
+                                        'Izinkan kami menggunakan foto ini untuk keperluan promosi (Instagram, website, dll.)',
+                                        'Allow us to use this photo for promotional purposes (Instagram, website, etc.)',
+                                    )}
                                 </span>
                             </label>
                         </div>
@@ -971,21 +976,23 @@ export default function PhotoboothPage() {
                                 border: 'none', borderRadius: RADIUS_FULL, fontWeight: 700, fontSize: 14, cursor: 'pointer',
                                 boxShadow: '0 8px 24px rgba(98,33,40,0.3)',
                             }}>
-                                ⬇ Download Strip
+                                {tr('⬇ Unduh Strip', '⬇ Download Strip')}
                             </button>
                             <button onClick={retake} style={{
                                 padding: '12px 22px', background: SURFACE, color: TEXT_SUB,
                                 border: '1px solid ' + BORDER_STRONG, borderRadius: RADIUS_FULL, fontWeight: 600, fontSize: 14, cursor: 'pointer',
                             }}>
-                                🔄 Retake
+                                {tr('🔄 Foto Ulang', '🔄 Retake')}
                             </button>
                         </div>
 
                         {/* Booking CTA */}
                         <div style={{ marginTop: 32, padding: '20px 24px', background: SURFACE, borderRadius: 16, border: '1px solid ' + BORDER }}>
-                            <p style={{ fontSize: 14, fontWeight: 600, color: TEXT, marginBottom: 10 }}>Looking for the full studio experience? Book now!</p>
+                            <p style={{ fontSize: 14, fontWeight: 600, color: TEXT, marginBottom: 10 }}>
+                                {tr('Mau pengalaman foto studio penuh? Booking sekarang!', 'Looking for the full studio experience? Book now!')}
+                            </p>
                             <Link href="/booking" style={{ display: 'inline-block', padding: '10px 28px', fontSize: 14, fontWeight: 700, background: MAROON, color: '#fff', borderRadius: RADIUS_FULL, textDecoration: 'none', boxShadow: '0 8px 24px rgba(98,33,40,0.3)' }}>
-                                Book Now!
+                                {tr('Booking Sekarang!', 'Book Now!')}
                             </Link>
                         </div>
                     </div>

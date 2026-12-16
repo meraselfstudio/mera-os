@@ -56,6 +56,12 @@
     --mera-duration: 200ms;
 }
 
+@media print {
+    .mera-lang-toggle {
+        display: none !important;
+    }
+}
+
 /* ── Layout ─────────────────────────────────────────────── */
 body {
     font-family: var(--mera-font);

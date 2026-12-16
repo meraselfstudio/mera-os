@@ -3,6 +3,7 @@
 import React from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
+import { useLanguage } from '@/lib/i18n'
 
 interface PhoneboothPromoCardProps {
     title?: string
@@ -11,10 +12,13 @@ interface PhoneboothPromoCardProps {
 }
 
 export default function PhoneboothPromoCard({
-    title = 'Sambil Nunggu Sesi, Cobain Méra PhoneBooth! 📸',
-    subtitle = 'Selfie PhotoStrips - FREE!',
+    title,
+    subtitle,
     className = '',
 }: PhoneboothPromoCardProps) {
+    const { tr } = useLanguage()
+    const resolvedTitle = title ?? tr('Sambil Nunggu Sesi, Cobain Méra PhoneBooth! 📸', 'While Waiting, Try Méra PhoneBooth! 📸')
+    const resolvedSubtitle = subtitle ?? tr('Selfie PhotoStrips - GRATIS!', 'Selfie PhotoStrips - FREE!')
     return (
         <section
             className={className}
@@ -61,7 +65,7 @@ export default function PhoneboothPromoCard({
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'rgba(255, 255, 255, 0.15)', border: '1px solid rgba(255, 255, 255, 0.25)', padding: '5px 14px', borderRadius: 999, marginBottom: 14, backdropFilter: 'blur(8px)' }}>
                 <span style={{ fontSize: 13 }}>✨</span>
                 <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#FFEBEF' }}>
-                    FREE EXPERIENCE
+                    {tr('PENGALAMAN GRATIS', 'FREE EXPERIENCE')}
                 </span>
             </div>
 
@@ -78,7 +82,7 @@ export default function PhoneboothPromoCard({
                     textShadow: '0 2px 8px rgba(0,0,0,0.25)',
                 }}
             >
-                {title}
+                {resolvedTitle}
             </h2>
             <p
                 style={{
@@ -90,7 +94,7 @@ export default function PhoneboothPromoCard({
                     fontWeight: 400,
                 }}
             >
-                {subtitle}
+                {resolvedSubtitle}
             </p>
 
             {/* Visual Strip Preview */}
@@ -195,10 +199,10 @@ export default function PhoneboothPromoCard({
                 }}
             >
                 {[
-                    '⚡️ 3 Pose Instan',
-                    '🎞️ 3 Pilihan Frame',
+                    tr('⚡️ 3 Pose Instan', '⚡️ 3 Instant Poses'),
+                    tr('🎞️ 3 Pilihan Frame', '🎞️ 3 Frame Choices'),
                     '✨ Filter B&W / Color',
-                    '📲 Auto-Save ke HP',
+                    tr('📲 Auto-Save ke HP', '📲 Auto-Save to Phone'),
                 ].map((feat, i) => (
                     <span
                         key={i}
@@ -239,12 +243,12 @@ export default function PhoneboothPromoCard({
                     boxSizing: 'border-box',
                 }}
             >
-                <span>📸 Cobain Méra PhoneBooth Sekarang</span>
+                <span>{tr('📸 Cobain Méra PhoneBooth Sekarang', '📸 Try Méra PhoneBooth Now')}</span>
                 <span style={{ fontSize: 16 }}>→</span>
             </Link>
 
             <p style={{ margin: '10px 0 0', fontSize: 11, color: 'rgba(255,255,255,0.6)' }}>
-                Gratis sepuasnya tanpa antri · Bisa langsung upload story!
+                {tr('Gratis sepuasnya tanpa antri · Bisa langsung upload story!', 'Unlimited & free with no queue · Ready to share on your story!')}
             </p>
         </section>
     )

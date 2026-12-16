@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react'
 import type { MpcCardDesign } from '@mera/supabase'
+import { useLanguage } from '@/lib/i18n'
 
 interface AvatarAdjustModalProps {
     photoSrc: string
@@ -37,9 +38,10 @@ export default function AvatarAdjustModal({
     onCancel,
     onSave,
 }: AvatarAdjustModalProps) {
+    const { tr } = useLanguage()
     const isRetro = cardDesign === 'retro'
-    const frameW = Math.round(isRetro ? CARD_W * 0.332 : CARD_W * 0.273)
-    const frameH = Math.round(isRetro ? CARD_H * 0.684 : CARD_H * 0.485)
+    const frameW = Math.round(isRetro ? CARD_W * 0.330 : CARD_W * 0.277)
+    const frameH = Math.round(isRetro ? CARD_H * 0.674 : CARD_H * 0.488)
     const frameRatio = frameW / frameH
 
     const [photoDims, setPhotoDims] = useState<{ w: number; h: number } | null>(null)
@@ -185,9 +187,9 @@ export default function AvatarAdjustModal({
             >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div>
-                        <div style={{ fontSize: 16, fontWeight: 800, color: MAROON }}>Adjust Profile Photo</div>
+                        <div style={{ fontSize: 16, fontWeight: 800, color: MAROON }}>{tr('Atur Foto Profil', 'Adjust Profile Photo')}</div>
                         <div style={{ fontSize: 11.5, color: TEXT_MUTED, marginTop: 2 }}>
-                            Drag photo to reposition or use zoom &amp; sliders below.
+                            {tr('Geser foto untuk atur posisi atau gunakan zoom & slider di bawah.', 'Drag photo to reposition or use zoom & sliders below.')}
                         </div>
                     </div>
                     <button
@@ -287,7 +289,7 @@ export default function AvatarAdjustModal({
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                         <div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 3, color: TEXT_MUTED }}>
-                                <span>Left / Right</span>
+                                <span>{tr('Kiri / Kanan', 'Left / Right')}</span>
                                 <span style={{ fontFamily: 'monospace' }}>{offsetX}%</span>
                             </div>
                             <input
@@ -302,7 +304,7 @@ export default function AvatarAdjustModal({
                         </div>
                         <div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 3, color: TEXT_MUTED }}>
-                                <span>Up / Down</span>
+                                <span>{tr('Atas / Bawah', 'Up / Down')}</span>
                                 <span style={{ fontFamily: 'monospace' }}>{offsetY}%</span>
                             </div>
                             <input
@@ -335,7 +337,7 @@ export default function AvatarAdjustModal({
                             padding: 0,
                         }}
                     >
-                        ↺ Reset Position
+                        {tr('↺ Reset Posisi', '↺ Reset Position')}
                     </button>
                 </div>
 
@@ -362,7 +364,7 @@ export default function AvatarAdjustModal({
                             cursor: 'pointer',
                         }}
                     >
-                        Cancel
+                        {tr('Batal', 'Cancel')}
                     </button>
                     <button
                         type="button"
@@ -381,7 +383,7 @@ export default function AvatarAdjustModal({
                             opacity: saving ? 0.7 : 1,
                         }}
                     >
-                        {saving ? 'Saving...' : 'Save Profile Photo'}
+                        {saving ? tr('Menyimpan...', 'Saving...') : tr('Simpan Foto Profil', 'Save Profile Photo')}
                     </button>
                 </div>
             </div>

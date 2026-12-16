@@ -11,6 +11,7 @@ import {
 } from '@mera/supabase'
 import MeraDigitalMemberCard from './MeraDigitalMemberCard'
 import PhysicalStampCard from './PhysicalStampCard'
+import { useLanguage } from '@/lib/i18n'
 
 const BG = '#FAF8F5'
 const CARD = '#FFFFFF'
@@ -20,6 +21,7 @@ const TEXT_MUTED = '#6E6E73'
 const BORDER = 'rgba(98, 33, 40, 0.12)'
 
 export default function ClubPublicCardPage({ memberCode }: { memberCode: string }) {
+    const { tr } = useLanguage()
     const [member, setMember] = useState<MpcMember | null>(null)
     const [loading, setLoading] = useState(true)
     const [notFound, setNotFound] = useState(false)
@@ -53,7 +55,7 @@ export default function ClubPublicCardPage({ memberCode }: { memberCode: string 
     if (loading) {
         return (
             <div style={{ minHeight: '100vh', background: BG, color: WOOD, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14 }}>
-                Verifying member card...
+                {tr('Memverifikasi kartu member...', 'Verifying member card...')}
             </div>
         )
     }
@@ -61,15 +63,15 @@ export default function ClubPublicCardPage({ memberCode }: { memberCode: string 
     if (notFound || !member) {
         return (
             <div style={{ minHeight: '100vh', background: BG, color: WOOD, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 24, textAlign: 'center' }}>
-                <h1 style={{ fontSize: 24, fontWeight: 800, color: MAROON, margin: '0 0 8px' }}>Member Card Not Found</h1>
+                <h1 style={{ fontSize: 24, fontWeight: 800, color: MAROON, margin: '0 0 8px' }}>{tr('Kartu Member Tidak Ditemukan', 'Member Card Not Found')}</h1>
                 <p style={{ fontSize: 14, color: TEXT_MUTED, margin: '0 0 20px' }}>
-                    Code <strong>{memberCode}</strong> is not registered in Méra Member Card.
+                    {tr('Kode', 'Code')} <strong>{memberCode}</strong> {tr('tidak terdaftar di Méra Member Card.', 'is not registered in Méra Member Card.')}
                 </p>
                 <Link
                     href="/member"
                     style={{ textDecoration: 'none', background: MAROON, color: '#FFF', padding: '12px 22px', borderRadius: 26, fontSize: 14, fontWeight: 700 }}
                 >
-                    Join Méra Member Card →
+                    {tr('Daftar Méra Member Card →', 'Join Méra Member Card →')}
                 </Link>
             </div>
         )
@@ -161,9 +163,12 @@ export default function ClubPublicCardPage({ memberCode }: { memberCode: string 
                             textAlign: 'center',
                         }}
                     >
-                        <strong>NOT ACTIVE YET — PENDING PAYMENT</strong>
+                        <strong>{tr('BELUM AKTIF — MENUNGGU PEMBAYARAN', 'NOT ACTIVE YET — PENDING PAYMENT')}</strong>
                         <div style={{ marginTop: 4 }}>
-                            Show the QR Code above at <strong>Méra Hause / Méra Self Studio</strong> cashier to pay Rp 50.000 &amp; activate, or send your QRIS proof to IG DM <strong>@mera.selfstudio</strong>.
+                            {tr(
+                                'Tunjukkan QR Code di atas ke kasir Méra Hause / Méra Self Studio untuk bayar Rp 50.000 & aktivasi, atau kirim bukti QRIS ke IG DM @mera.selfstudio.',
+                                'Show the QR Code above at Méra Hause / Méra Self Studio cashier to pay Rp 50.000 & activate, or send your QRIS proof to IG DM @mera.selfstudio.',
+                            )}
                         </div>
                     </div>
                 ) : (
@@ -173,7 +178,7 @@ export default function ClubPublicCardPage({ memberCode }: { memberCode: string 
 
                 {isActive && birthdayEligible && (
                     <div style={{ background: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: 16, padding: 14, fontSize: 13, color: '#065F46', textAlign: 'center' }}>
-                        🎂 <strong>Birthday Treat Eligible (H-3 to H+3)</strong> — Show your ID card at the cashier.
+                        🎂 <strong>{tr('Birthday Treat Tersedia (H-3 s/d H+3)', 'Birthday Treat Eligible (H-3 to H+3)')}</strong> — {tr('Tunjukkan KTP/kartu identitas di kasir.', 'Show your ID card at the cashier.')}
                     </div>
                 )}
 
@@ -191,7 +196,7 @@ export default function ClubPublicCardPage({ memberCode }: { memberCode: string 
                             boxShadow: '0 6px 18px rgba(98, 33, 40, 0.22)',
                         }}
                     >
-                        Open Dashboard →
+                        {tr('Buka Dashboard →', 'Open Dashboard →')}
                     </Link>
                     <Link
                         href="/booking"
@@ -206,7 +211,7 @@ export default function ClubPublicCardPage({ memberCode }: { memberCode: string 
                             fontWeight: 700,
                         }}
                     >
-                        Book Studio
+                        {tr('Booking Studio', 'Book Studio')}
                     </Link>
                 </div>
             </main>

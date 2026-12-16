@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import React from 'react'
 import './globals.css'
+import { LanguageProvider } from '../lib/i18n'
 
 
 export const metadata: Metadata = {
@@ -42,7 +43,7 @@ export default function RootLayout({
     children: React.ReactNode
 }) {
     return (
-        <html lang="id">
+        <html lang="en">
             <body style={{
                 fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif",
                 WebkitFontSmoothing: 'antialiased',
@@ -51,7 +52,7 @@ export default function RootLayout({
                 background: '#000000',
                 color: '#FFFFFF',
             }}>
-                {children}
+                <LanguageProvider>{children}</LanguageProvider>
             </body>
         </html>
     )

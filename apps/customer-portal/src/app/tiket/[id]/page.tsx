@@ -8,6 +8,7 @@ import { supabase } from '@mera/supabase/client'
 import { calcBookingLineItems } from '@mera/supabase'
 import type { Product, Studio, BookingAddons } from '@mera/supabase'
 import PhoneboothPromoCard from '@/components/PhoneboothPromoCard'
+import { useLanguage } from '@/lib/i18n'
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -28,13 +29,6 @@ interface Registration {
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
 const fmtRp = (n: number) => `Rp ${n.toLocaleString('id-ID')}`
-
-const fmtDate = (d: string) => {
-  const safe = /^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d}T12:00:00Z` : d
-  return new Date(safe).toLocaleDateString('id-ID', {
-    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC',
-  })
-}
 
 const fmtTimeWIB = (iso: string) =>
   new Date(iso).toLocaleTimeString('id-ID', {
@@ -130,6 +124,13 @@ function Row({ label, value }: { label: string; value: string }) {
 
 export default function TiketPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
+  const { lang, tr } = useLanguage()
+  const fmtDateLocale = (d: string) => {
+    const safe = /^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d}T12:00:00Z` : d
+    return new Date(safe).toLocaleDateString(lang === 'en' ? 'en-US' : 'id-ID', {
+      weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC',
+    })
+  }
   const [reg, setReg]         = useState<Registration | null>(null)
   const [products, setProducts] = useState<Product[]>([])
   const [studios, setStudios]   = useState<Studio[]>([])
@@ -244,7 +245,7 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
   const handleReschedule = async () => {
     if (!reg || !rescDate || !rescTime) return
     if (!rescAvailableSlots.includes(rescTime)) {
-      alert('Slot jam ini tidak tersedia atau sudah lewat. Silakan pilih jam lain.')
+      alert(tr('Slot jam ini tidak tersedia atau sudah lewat. Silakan pilih jam lain.', 'This time slot is unavailable or has passed. Please pick another time.'))
       return
     }
     setRescLoading(true)
@@ -272,9 +273,9 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
         // ignore
       }
       setShowReschedule(false)
-      alert(`Jadwal berhasil diubah ke ${fmtDate(rescDate)} jam ${rescTime}`)
+      alert(tr(`Jadwal berhasil diubah ke ${fmtDateLocale(rescDate)} jam ${rescTime}`, `Schedule updated to ${fmtDateLocale(rescDate)} at ${rescTime}`))
     } else {
-      alert('Gagal reschedule: ' + error.message)
+      alert(tr('Gagal reschedule: ', 'Reschedule failed: ') + error.message)
     }
   }
 
@@ -290,7 +291,7 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
   if (loading) {
     return (
       <div style={{ minHeight: '100dvh', background: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <p style={{ color: 'rgba(255,255,255,0.4)', fontSize: 14 }}>Memuat tiket…</p>
+        <p style={{ color: 'rgba(255,255,255,0.4)', fontSize: 14 }}>{tr('Memuat tiket…', 'Loading ticket…')}</p>
       </div>
     )
   }
@@ -298,10 +299,12 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
   if (!reg) {
     return (
       <div style={{ minHeight: '100dvh', background: '#000', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24 }}>
-        <p style={{ color: '#fff', fontSize: 20, fontWeight: 700 }}>Tiket tidak ditemukan</p>
-        <p style={{ color: 'rgba(255,255,255,0.4)', fontSize: 14, textAlign: 'center' }}>Periksa link yang kamu gunakan, atau hubungi @mera.selfstudio via Instagram.</p>
+        <p style={{ color: '#fff', fontSize: 20, fontWeight: 700 }}>{tr('Tiket tidak ditemukan', 'Ticket not found')}</p>
+        <p style={{ color: 'rgba(255,255,255,0.4)', fontSize: 14, textAlign: 'center' }}>
+          {tr('Periksa link yang kamu gunakan, atau hubungi @mera.selfstudio via Instagram.', 'Please check your link, or contact @mera.selfstudio on Instagram.')}
+        </p>
         <Link href="/" style={{ marginTop: 8, padding: '12px 24px', background: '#622128', color: '#fff', borderRadius: 12, fontWeight: 700, fontSize: 14, textDecoration: 'none' }}>
-          Kembali ke Beranda
+          {tr('Kembali ke Beranda', 'Back to Home')}
         </Link>
       </div>
     )
@@ -317,7 +320,14 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
     new Date(reg.expires_at).getTime() < Date.now()
   const isExpired   = reg.status === 'EXPIRED' || isKeepSlotExpired
   const effectiveStatus = isExpired ? 'EXPIRED' : reg.status
-  const status      = STATUS_MAP[effectiveStatus] ?? STATUS_MAP.PENDING
+  const statusLabels: Record<string, string> = {
+    PENDING: tr('Menunggu Verifikasi', 'Pending Verification'),
+    VERIFIED: tr('Terverifikasi ✓', 'Verified ✓'),
+    PROCESSED: tr('Sesi Aktif 📸', 'Active Session 📸'),
+    COMPLETED: tr('Selesai ✓', 'Completed ✓'),
+    EXPIRED: tr('Kedaluwarsa', 'Expired'),
+  }
+  const status      = { ...(STATUS_MAP[effectiveStatus] ?? STATUS_MAP.PENDING), label: statusLabels[effectiveStatus] ?? STATUS_MAP.PENDING.label }
   const lineItems   = calcBookingLineItems(products, reg.addons)
   const price       = lineItems.length > 0
     ? lineItems.reduce((sum, item) => sum + item.price, 0)
@@ -341,7 +351,7 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/mera-logo-white.png" alt="Méra" style={{ height: 22 }} />
         </Link>
-        <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.35)', letterSpacing: '0.12em', textTransform: 'uppercase', fontWeight: 600 }}>Tiket Booking</span>
+        <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.35)', letterSpacing: '0.12em', textTransform: 'uppercase', fontWeight: 600 }}>{tr('Tiket Booking', 'Booking Ticket')}</span>
       </div>
 
       <div style={{ maxWidth: 480, margin: '0 auto', padding: '24px 16px 0' }}>
@@ -366,25 +376,25 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
             <div style={{ position: 'absolute', bottom: -10, right: -10, width: 20, height: 20, borderRadius: '50%', background: '#000' }} />
             <p style={{ fontSize: 11, color: 'rgba(0,0,0,0.4)', letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: 4 }}>Booking ID</p>
             <p style={{ fontSize: 22, fontFamily: 'monospace', fontWeight: 800, color: '#1C1C1E', letterSpacing: '0.05em' }}>{reg.session_id ?? id.slice(0, 8).toUpperCase()}</p>
-            <p style={{ fontSize: 12, color: textDark, marginTop: 4 }}>a.n. {reg.customer_name}{cleanIg ? ` (@${cleanIg})` : ''}</p>
+            <p style={{ fontSize: 12, color: textDark, marginTop: 4 }}>{tr('a.n.', 'for')} {reg.customer_name}{cleanIg ? ` (@${cleanIg})` : ''}</p>
           </div>
 
           {/* Body */}
           <div style={{ padding: '16px 20px 20px' }}>
             <Row label="Studio"       value={room} />
-            <Row label="Jumlah Orang" value={`${pax} Orang`} />
+            <Row label={tr('Jumlah Orang', 'Guests')} value={`${pax} ${tr('Orang', pax === 1 ? 'Person' : 'People')}`} />
             {addons.length > 0 && <Row label="Add-On" value={addons.map(a => a.replace(/_/g, ' ')).join(', ')} />}
-            <Row label="Tanggal" value={reg.preferred_date ? fmtDate(reg.preferred_date) : '—'} />
-            <Row label="Jam Sesi" value={reg.preferred_time ? `${reg.preferred_time} WIB` : '—'} />
-            <Row label="Tipe Bayar" value={isQris ? 'Online QRIS' : 'Keep Slot'} />
-            {isKeepSlot && reg.expires_at && <Row label="Batas Keep Slot" value={`${fmtDateTimeWIB(reg.expires_at)} WIB`} />}
+            <Row label={tr('Tanggal', 'Date')} value={reg.preferred_date ? fmtDateLocale(reg.preferred_date) : '—'} />
+            <Row label={tr('Jam Sesi', 'Session Time')} value={reg.preferred_time ? `${reg.preferred_time} WIB` : '—'} />
+            <Row label={tr('Tipe Bayar', 'Payment Type')} value={isQris ? 'Online QRIS' : 'Keep Slot'} />
+            {isKeepSlot && reg.expires_at && <Row label={tr('Batas Keep Slot', 'Keep Slot Expires')} value={`${fmtDateTimeWIB(reg.expires_at)} WIB`} />}
             {reg.checked_in_at && <Row label="Check-in" value={`${fmtTimeWIB(reg.checked_in_at)} WIB`} />}
 
             {/* Itemized Breakdown from calcBookingLineItems() */}
             {lineItems.length > 0 && (
               <div style={{ marginTop: 12, paddingTop: 10, borderTop: `1px dashed ${ticketBorder}` }}>
                 <p style={{ fontSize: 11, color: 'rgba(0,0,0,0.45)', letterSpacing: '0.06em', textTransform: 'uppercase', fontWeight: 700, marginBottom: 6 }}>
-                  Rincian Biaya
+                  {tr('Rincian Biaya', 'Price Breakdown')}
                 </p>
                 {lineItems.map((item, idx) => (
                   <div key={`${item.label}-${idx}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', fontSize: 12, color: textDark }}>
@@ -396,7 +406,7 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
             )}
 
             <div style={{ marginTop: 14, paddingTop: 14, borderTop: `1px solid ${ticketBorder}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 13, color: textDark }}>Total Tagihan</span>
+              <span style={{ fontSize: 13, color: textDark }}>{tr('Total Tagihan', 'Total Amount')}</span>
               <span style={{ fontSize: 20, fontWeight: 800, color: '#1C1C1E' }}>{fmtRp(price)}</span>
             </div>
 
@@ -404,8 +414,10 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
             {isKeepSlot && isActive && (
               <div style={{ marginTop: 14, padding: '10px 14px', background: 'rgba(0,0,0,0.05)', borderRadius: 10 }}>
                 <p style={{ fontSize: 12, color: '#7A5C00', fontWeight: 600, lineHeight: 1.5 }}>
-                  ⏰ Keep Slot hangus otomatis jika tidak dikonfirmasi dalam 6 jam
-                  {reg.expires_at ? ` (batas: ${fmtDateTimeWIB(reg.expires_at)} WIB).` : '.'}
+                  {tr(
+                    `⏰ Keep Slot hangus otomatis jika tidak dikonfirmasi dalam 6 jam${reg.expires_at ? ` (batas: ${fmtDateTimeWIB(reg.expires_at)} WIB).` : '.'}`,
+                    `⏰ Keep Slot expires automatically if unconfirmed within 6 hours${reg.expires_at ? ` (deadline: ${fmtDateTimeWIB(reg.expires_at)} WIB).` : '.'}`,
+                  )}
                 </p>
               </div>
             )}
@@ -414,7 +426,7 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
             {isExpired && (
               <div style={{ marginTop: 14, padding: '10px 14px', background: 'rgba(198,40,40,0.08)', borderRadius: 10, border: '1px solid rgba(198,40,40,0.15)' }}>
                 <p style={{ fontSize: 12, color: '#c62828', fontWeight: 600, lineHeight: 1.5 }}>
-                  Booking ini sudah expired. Silakan buat booking baru.
+                  {tr('Booking ini sudah expired. Silakan buat booking baru.', 'This booking has expired. Please create a new booking.')}
                 </p>
               </div>
             )}
@@ -422,13 +434,13 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
             {/* QRIS payment block */}
             {isQris && reg.status === 'PENDING' && !isExpired && price > 0 && (
               <div style={{ marginTop: 16, padding: '20px', background: '#fff', borderRadius: 14, textAlign: 'center', boxShadow: '0 2px 12px rgba(0,0,0,0.06)' }}>
-                <p style={{ fontSize: 13, fontWeight: 700, color: '#000', marginBottom: 14 }}>Scan QRIS untuk Membayar</p>
+                <p style={{ fontSize: 13, fontWeight: 700, color: '#000', marginBottom: 14 }}>{tr('Scan QRIS untuk Membayar', 'Scan QRIS to Pay')}</p>
                 <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}>
                   <QRCode value={generateDynamicQRIS(price)} size={180} />
                 </div>
                 <p style={{ fontSize: 12, color: '#555', lineHeight: 1.5 }}>
-                  Nominal <strong>{fmtRp(price)}</strong> sudah terisi otomatis.<br />
-                  Setelah bayar, kirimkan screenshot ke DM kami.
+                  {tr('Nominal ', 'Amount ')}<strong>{fmtRp(price)}</strong>{tr(' sudah terisi otomatis.', ' is pre-filled automatically.')}<br />
+                  {tr('Setelah bayar, kirimkan screenshot ke DM kami.', 'After payment, send a screenshot to our IG DM.')}
                 </p>
               </div>
             )}
@@ -437,13 +449,13 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
             {reg.session_id && !isExpired && (
               <div style={{ marginTop: 16, padding: '18px 20px', background: '#fff', borderRadius: 14, textAlign: 'center', boxShadow: '0 2px 12px rgba(0,0,0,0.06)' }}>
                 <p style={{ fontSize: 12, fontWeight: 700, color: '#1C1C1E', marginBottom: 12 }}>
-                  QR Tiket &amp; Self Check-In
+                  {tr('QR Tiket & Self Check-In', 'Ticket & Self Check-In QR')}
                 </p>
                 <div style={{ display: 'inline-block', padding: 8, background: '#fff', borderRadius: 10, border: '1px solid rgba(0,0,0,0.08)' }}>
                   <QRCode value={`https://meraselfstudio.com/checkin?sid=${encodeURIComponent(reg.session_id)}`} size={140} />
                 </div>
                 <p style={{ fontSize: 11, color: '#666', marginTop: 10, lineHeight: 1.5 }}>
-                  Tunjukkan QR ini kepada kru atau scan saat tiba di studio untuk check-in.
+                  {tr('Tunjukkan QR ini kepada kru atau scan saat tiba di studio untuk check-in.', 'Show this QR to our crew or scan upon arrival to check in.')}
                 </p>
               </div>
             )}
@@ -466,7 +478,7 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
               transition: 'background 0.2s',
             }}
           >
-            {copied ? '✓ Link Tersalin!' : '🔗 Salin Link Tiket'}
+            {copied ? tr('✓ Link Tersalin!', '✓ Link Copied!') : tr('🔗 Salin Link Tiket', '🔗 Copy Ticket Link')}
           </button>
 
           {/* Reschedule button — available only before session starts & before check-in */}
@@ -485,7 +497,7 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
                 letterSpacing: '0.02em',
               }}
             >
-              🗓 Reschedule Jadwal
+              {tr('🗓 Reschedule Jadwal', '🗓 Reschedule Session')}
             </button>
           )}
 
@@ -501,7 +513,7 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
                 color: '#fff', fontSize: 14, fontWeight: 700, textDecoration: 'none',
               }}
             >
-              📩 Konfirmasi via Instagram DM
+              {tr('📩 Konfirmasi via Instagram DM', '📩 Confirm via Instagram DM')}
             </a>
           )}
 
@@ -522,7 +534,7 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
 
           {reg.checked_in_at && (
             <div style={{ padding: '12px 16px', borderRadius: 12, background: 'rgba(46,125,50,0.12)', border: '1px solid rgba(46,125,50,0.2)', textAlign: 'center' }}>
-              <p style={{ fontSize: 13, color: '#4CAF50', fontWeight: 600 }}>✓ Sudah check-in</p>
+              <p style={{ fontSize: 13, color: '#4CAF50', fontWeight: 600 }}>{tr('✓ Sudah check-in', '✓ Checked in')}</p>
             </div>
           )}
 
@@ -530,7 +542,7 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
             href="/booking"
             style={{ textAlign: 'center', padding: '12px', fontSize: 13, color: 'rgba(255,255,255,0.35)', textDecoration: 'none' }}
           >
-            Buat Booking Baru
+            {tr('Buat Booking Baru', 'Create New Booking')}
           </Link>
         </div>
 
@@ -538,11 +550,11 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
         {showReschedule && (
           <div style={{ position: 'fixed', inset: 0, zIndex: 200, background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
             <div style={{ background: '#1c1c1e', borderRadius: 24, padding: 24, maxWidth: 440, width: '100%', textAlign: 'left', border: '1px solid rgba(255,255,255,0.12)', color: '#fff' }}>
-              <h3 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 700, color: '#fff' }}>Reschedule Jadwal Sesi</h3>
-              <p style={{ margin: '0 0 16px', fontSize: 12, color: 'rgba(255,255,255,0.6)' }}>Pilih tanggal & slot waktu baru untuk sesi fotomu.</p>
+              <h3 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 700, color: '#fff' }}>{tr('Reschedule Jadwal Sesi', 'Reschedule Session')}</h3>
+              <p style={{ margin: '0 0 16px', fontSize: 12, color: 'rgba(255,255,255,0.6)' }}>{tr('Pilih tanggal & slot waktu baru untuk sesi fotomu.', 'Pick a new date & time slot for your photo session.')}</p>
 
               <div style={{ marginBottom: 14 }}>
-                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: 'rgba(255,255,255,0.7)', marginBottom: 6 }}>TANGGAL BARU</label>
+                <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: 'rgba(255,255,255,0.7)', marginBottom: 6 }}>{tr('TANGGAL BARU', 'NEW DATE')}</label>
                 <input
                   type="date"
                   min={todayWIB()}
@@ -555,11 +567,11 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
               {rescDate && (
                 <div style={{ marginBottom: 20 }}>
                   <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: 'rgba(255,255,255,0.7)', marginBottom: 6 }}>
-                    JAM BARU {rescSlotsLoading && <span style={{ fontWeight: 400, opacity: 0.7 }}>(Memeriksa slot...)</span>}
+                    {tr('JAM BARU', 'NEW TIME')} {rescSlotsLoading && <span style={{ fontWeight: 400, opacity: 0.7 }}>{tr('(Memeriksa slot...)', '(Checking slots...)')}</span>}
                   </label>
                   {rescAvailableSlots.length === 0 && !rescSlotsLoading ? (
                     <p style={{ fontSize: 12, color: '#ff6b6b', margin: '6px 0', fontWeight: 600 }}>
-                      Tidak ada slot tersedia pada tanggal ini. Silakan pilih tanggal lain.
+                      {tr('Tidak ada slot tersedia pada tanggal ini. Silakan pilih tanggal lain.', 'No slots available on this date. Please choose another date.')}
                     </p>
                   ) : (
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
@@ -587,7 +599,7 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
                   onClick={() => setShowReschedule(false)}
                   style={{ flex: 1, padding: 12, borderRadius: 999, border: '1px solid rgba(255,255,255,0.2)', background: 'transparent', color: '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}
                 >
-                  Batal
+                  {tr('Batal', 'Cancel')}
                 </button>
                 <button
                   onClick={handleReschedule}
@@ -599,7 +611,7 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
                     opacity: rescDate && rescTime && !rescLoading && rescAvailableSlots.includes(rescTime) ? 1 : 0.5
                   }}
                 >
-                  {rescLoading ? 'Menyimpan...' : 'Simpan Perubahan'}
+                  {rescLoading ? tr('Menyimpan...', 'Saving...') : tr('Simpan Perubahan', 'Save Changes')}
                 </button>
               </div>
             </div>
@@ -608,7 +620,7 @@ export default function TiketPage({ params }: { params: Promise<{ id: string }> 
 
         {/* Footer note */}
         <p style={{ textAlign: 'center', fontSize: 11, color: 'rgba(255,255,255,0.2)', marginTop: 24, lineHeight: 1.6, letterSpacing: '0.03em' }}>
-          Simpan halaman ini atau salin linknya untuk melihat status booking kapan saja.
+          {tr('Simpan halaman ini atau salin linknya untuk melihat status booking kapan saja.', 'Bookmark this page or copy the link to check your booking status anytime.')}
         </p>
       </div>
     </div>

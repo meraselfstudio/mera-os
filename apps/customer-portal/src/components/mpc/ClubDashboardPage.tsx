@@ -28,6 +28,7 @@ import {
 import MeraDigitalMemberCard from './MeraDigitalMemberCard'
 import PhysicalStampCard from './PhysicalStampCard'
 import AvatarAdjustModal from './AvatarAdjustModal'
+import { useLanguage } from '@/lib/i18n'
 
 const BG = '#FAF8F5'
 const CARD = '#FFFFFF'
@@ -39,6 +40,7 @@ const BORDER = 'rgba(44, 24, 16, 0.1)'
 
 export default function ClubDashboardPage() {
     const router = useRouter()
+    const { tr } = useLanguage()
     const fileInputRef = useRef<HTMLInputElement | null>(null)
     const avatarCameraRef = useRef<HTMLInputElement | null>(null)
     const avatarGalleryRef = useRef<HTMLInputElement | null>(null)
@@ -367,7 +369,7 @@ export default function ClubDashboardPage() {
                                 borderRadius: 999,
                             }}
                         >
-                            Booking Studio
+                            {tr('Booking Studio', 'Book Studio')}
                         </Link>
                         <button
                             type="button"
@@ -383,7 +385,7 @@ export default function ClubDashboardPage() {
                                 cursor: 'pointer',
                             }}
                         >
-                            Keluar
+                            {tr('Keluar', 'Log Out')}
                         </button>
                     </div>
                 </div>
@@ -430,7 +432,7 @@ export default function ClubDashboardPage() {
                         }}
                     >
                         <span style={{ fontSize: 12, fontWeight: 700, color: WOOD }}>
-                            {updatingAvatar ? 'Saving profile photo...' : 'Edit Profile Photo'}
+                            {updatingAvatar ? tr('Menyimpan foto profil...', 'Saving profile photo...') : tr('Ubah Foto Profil', 'Edit Profile Photo')}
                         </span>
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                             {member.avatar_url && (
@@ -449,7 +451,7 @@ export default function ClubDashboardPage() {
                                         cursor: updatingAvatar ? 'not-allowed' : 'pointer',
                                     }}
                                 >
-                                    ✂️ Adjust
+                                    {tr('✂️ Atur Posisi', '✂️ Adjust')}
                                 </button>
                             )}
                             <button
@@ -467,7 +469,7 @@ export default function ClubDashboardPage() {
                                     cursor: updatingAvatar ? 'not-allowed' : 'pointer',
                                 }}
                             >
-                                📷 Camera
+                                {tr('📷 Kamera', '📷 Camera')}
                             </button>
                             <button
                                 type="button"
@@ -484,7 +486,7 @@ export default function ClubDashboardPage() {
                                     cursor: updatingAvatar ? 'not-allowed' : 'pointer',
                                 }}
                             >
-                                🖼️ Choose Photo
+                                {tr('🖼️ Pilih Foto', '🖼️ Choose Photo')}
                             </button>
                         </div>
                     </div>
@@ -519,19 +521,22 @@ export default function ClubDashboardPage() {
                 {/* Status / Alert Banners */}
                 {effectiveStatus === 'pending_payment' && (
                     <div style={{ background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 18, padding: 16, fontSize: 13, color: '#92400E', lineHeight: 1.55 }}>
-                        <strong>Kartu Belum Aktif — Menunggu Pembayaran.</strong> Tunjukkan QR Code pada kartu di atas ke kasir <strong>Méra Hause / Méra Self Studio</strong> untuk aktivasi langsung di tempat, atau kirim bukti transfer QRIS Rp 50.000 ke{' '}
+                        <strong>{tr('Kartu Belum Aktif — Menunggu Pembayaran.', 'Card Not Active Yet — Pending Payment.')}</strong>{' '}
+                        {tr('Tunjukkan QR Code pada kartu di atas ke kasir ', 'Show the QR Code above at ')}
+                        <strong>Méra Hause / Méra Self Studio</strong>{' '}
+                        {tr('untuk aktivasi langsung di tempat, atau kirim bukti transfer QRIS Rp 50.000 ke ', 'to activate on the spot, or send your Rp 50.000 QRIS proof to ')}
                         <a href={MPC_IG_DM_URL} target="_blank" rel="noopener noreferrer" style={{ color: MAROON, fontWeight: 700 }}>
                             Instagram DM @mera.selfstudio
                         </a>{' '}
-                        agar kartu kamu segera diaktifkan (90 hari).
+                        {tr('agar kartu kamu segera diaktifkan (90 hari).', 'to activate your 90-day membership.')}
                     </div>
                 )}
 
                 {(expiringSoon || effectiveStatus === 'expired') && (
                     <div style={{ background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: 18, padding: 16, fontSize: 13, color: '#991B1B', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                         <div>
-                            <strong>{effectiveStatus === 'expired' ? 'Masa Aktif Berakhir' : 'Masa Aktif Hampir Habis (H-7)'}:</strong>{' '}
-                            Perpanjang 90 hari berikutnya hanya <strong>Rp {renewalPrice.toLocaleString('id-ID')}</strong>!
+                            <strong>{effectiveStatus === 'expired' ? tr('Masa Aktif Berakhir', 'Membership Expired') : tr('Masa Aktif Hampir Habis (H-7)', 'Expiring Soon (7 Days Left)')}:</strong>{' '}
+                            {tr('Perpanjang 90 hari berikutnya hanya ', 'Renew for the next 90 days for only ')}<strong>Rp {renewalPrice.toLocaleString('id-ID')}</strong>!
                         </div>
                         <a
                             href={MPC_IG_DM_URL}
@@ -539,14 +544,18 @@ export default function ClubDashboardPage() {
                             rel="noopener noreferrer"
                             style={{ textDecoration: 'none', background: MAROON, color: '#FFF', padding: '8px 14px', borderRadius: 999, fontSize: 12, fontWeight: 700 }}
                         >
-                            Perpanjang via IG DM
+                            {tr('Perpanjang via IG DM', 'Renew via IG DM')}
                         </a>
                     </div>
                 )}
 
                 {effectiveStatus === 'active' && birthdayEligible && (
                     <div style={{ background: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: 18, padding: 16, fontSize: 13, color: '#065F46' }}>
-                        🎂 <strong>Selamat Ulang Tahun!</strong> Kamu berhak klaim <strong>Birthday Treat (1x)</strong> pada periode H-3 s/d H+3 tanggal lahir. Tunjukkan kartu ini + KTP/SIM/Kartu Pelajar ke kru di studio/kafe.
+                        🎂 <strong>{tr('Selamat Ulang Tahun!', 'Happy Birthday!')}</strong>{' '}
+                        {tr(
+                            'Kamu berhak klaim Birthday Treat (1x) pada periode H-3 s/d H+3 tanggal lahir. Tunjukkan kartu ini + KTP/SIM/Kartu Pelajar ke kru di studio/kafe.',
+                            'You are eligible for a 1x Birthday Treat (D-3 to D+3 of your birthday). Show this card + ID card to our crew at the studio/cafe.',
+                        )}
                     </div>
                 )}
 
@@ -566,21 +575,28 @@ export default function ClubDashboardPage() {
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
                         <div>
                             <h2 style={{ fontSize: 18, fontWeight: 800, color: WOOD, margin: 0 }}>
-                                Klaim Stamp Hause (Scan Struk)
+                                {tr('Klaim Stamp Hause (Scan Struk)', 'Claim Hause Stamp (Scan Receipt)')}
                             </h2>
                             <p style={{ fontSize: 13, color: TEXT_MUTED, margin: '4px 0 0' }}>
-                                Foto struk FreeKasir hari ini. OCR berjalan langsung di HP kamu (maks. 1x klaim/hari).
+                                {tr(
+                                    'Foto struk FreeKasir hari ini. OCR berjalan langsung di HP kamu (maks. 1x klaim/hari).',
+                                    "Snap today's FreeKasir receipt. OCR runs right on your phone (max 1 claim/day).",
+                                )}
                             </p>
                         </div>
                     </div>
 
                     {effectiveStatus !== 'active' ? (
                         <div style={{ background: '#FAF8F5', borderRadius: 14, padding: 14, fontSize: 13, color: TEXT_MUTED }}>
-                            Fitur scan struk aktif setelah status keanggotaan kamu menjadi <strong>AKTIF</strong>.
+                            {tr('Fitur scan struk aktif setelah status keanggotaan kamu menjadi ', 'Receipt scanning unlocks once your membership status is ')}
+                            <strong>{tr('AKTIF', 'ACTIVE')}</strong>.
                         </div>
                     ) : hasClaimedToday ? (
                         <div style={{ background: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: 14, padding: 14, fontSize: 13, color: '#065F46' }}>
-                            ✓ Kamu sudah mengajukan klaim struk Méra Hause hari ini ({todayWib}). Batas maksimal 1x klaim per hari.
+                            {tr(
+                                `✓ Kamu sudah mengajukan klaim struk Méra Hause hari ini (${todayWib}). Batas maksimal 1x klaim per hari.`,
+                                `✓ You have already submitted a Méra Hause receipt claim today (${todayWib}). Max 1 claim per day.`,
+                            )}
                         </div>
                     ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -609,10 +625,10 @@ export default function ClubDashboardPage() {
                                 }}
                             >
                                 {ocrRunning
-                                    ? `Membaca Struk dengan OCR... ${ocrProgress}%`
+                                    ? `${tr('Membaca Struk dengan OCR...', 'Scanning Receipt with OCR...')} ${ocrProgress}%`
                                     : previewUrl
-                                    ? '📷 Foto Ulang Struk'
-                                    : '📷 Ambil Foto Struk Méra Hause'}
+                                    ? tr('📷 Foto Ulang Struk', '📷 Retake Receipt Photo')
+                                    : tr('📷 Ambil Foto Struk Méra Hause', '📷 Snap Méra Hause Receipt')}
                             </button>
 
                             {previewUrl && (
@@ -681,7 +697,7 @@ export default function ClubDashboardPage() {
                                                     opacity: submittingClaim ? 0.7 : 1,
                                                 }}
                                             >
-                                                {submittingClaim ? 'Mengirim...' : 'Kirim Klaim Stamp'}
+                                                {submittingClaim ? tr('Mengirim...', 'Submitting...') : tr('Kirim Klaim Stamp', 'Submit Stamp Claim')}
                                             </button>
                                         </div>
                                     )}
@@ -710,16 +726,16 @@ export default function ClubDashboardPage() {
                     {claims.length > 0 && (
                         <div style={{ marginTop: 18, borderTop: `1px solid ${BORDER}`, paddingTop: 14 }}>
                             <div style={{ fontSize: 12, fontWeight: 700, color: TEXT_MUTED, marginBottom: 8 }}>
-                                RIWAYAT KLAIM STRUK HAUSE
+                                {tr('RIWAYAT KLAIM STRUK HAUSE', 'HAUSE RECEIPT CLAIM HISTORY')}
                             </div>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                                 {claims.slice(0, 5).map(c => {
                                     const badge =
                                         c.approval_status === 'approved'
-                                            ? { label: 'Disetujui', bg: '#DCFCE7', color: '#166534' }
+                                            ? { label: tr('Disetujui', 'Approved'), bg: '#DCFCE7', color: '#166534' }
                                             : c.approval_status === 'rejected'
-                                            ? { label: 'Ditolak', bg: '#FEE2E2', color: '#991B1B' }
-                                            : { label: 'Menunggu Admin', bg: '#FEF3C7', color: '#92400E' }
+                                            ? { label: tr('Ditolak', 'Rejected'), bg: '#FEE2E2', color: '#991B1B' }
+                                            : { label: tr('Menunggu Admin', 'Pending Review'), bg: '#FEF3C7', color: '#92400E' }
                                     return (
                                         <div
                                             key={c.id}
@@ -765,7 +781,7 @@ export default function ClubDashboardPage() {
                         }}
                     >
                         <h3 style={{ fontSize: 16, fontWeight: 700, color: WOOD, margin: '0 0 12px' }}>
-                            Riwayat Benefit &amp; Stamp
+                            {tr('Riwayat Benefit & Stamp', 'Benefit & Stamp History')}
                         </h3>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                             {redemptions.map(r => (
