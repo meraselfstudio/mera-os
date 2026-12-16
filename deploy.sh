@@ -8,6 +8,9 @@ echo "----------------------------------------"
 echo "📦 1/2: Deploying POS Dashboard (Vite)"
 echo "----------------------------------------"
 cd apps/pos-dashboard
+# Ensure production build uses real local env values (Vercel pull returns "" for Sensitive vars)
+mkdir -p .vercel
+cp .env.local .vercel/.env.production.local
 npx vercel build --prod --yes
 npx vercel deploy --prebuilt --prod --yes --archive tgz
 cd ../..

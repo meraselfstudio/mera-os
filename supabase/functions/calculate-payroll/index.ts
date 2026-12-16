@@ -8,7 +8,13 @@ const PENALTY_PER_10M = PENALTY_RATE  // per 10-minute block late
 // ── CORS ─────────────────────────────────────────────────────
 const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-mera-pos-key',
+}
+
+function getNextDate(dateStr: string): string {
+    const [y, m, d] = dateStr.split('-').map(Number)
+    const next = new Date(Date.UTC(y, m - 1, d + 1))
+    return next.toISOString().slice(0, 10)
 }
 
 serve(async (req) => {
@@ -17,9 +23,38 @@ serve(async (req) => {
     }
 
     try {
+        // ── Auth guard (mandatory before using service_role) ─────
+        const supabaseUrl = Deno.env.get('SUPABASE_URL')!
+        const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+        const expectedPosSecret = Deno.env.get('POS_SECRET')
+        const posKey = req.headers.get('x-mera-pos-key')
+        const authHeader = req.headers.get('authorization')
+
+        let authorized = false
+        if (expectedPosSecret && posKey && posKey === expectedPosSecret) {
+            authorized = true
+        } else if (authHeader?.startsWith('Bearer ')) {
+            const token = authHeader.slice(7).trim()
+            if (token === serviceRoleKey) {
+                authorized = true
+            } else if (token) {
+                const authClient = createClient(supabaseUrl, serviceRoleKey)
+                const { data: userData, error: userErr } = await authClient.auth.getUser(token)
+                if (!userErr && userData?.user) {
+                    authorized = true
+                }
+            }
+        }
+
+        if (!authorized) {
+            return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+                status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+            })
+        }
+
         const url = new URL(req.url)
         const crew_id = url.searchParams.get('crew_id')
-        const date = url.searchParams.get('date')  // YYYY-MM-DD
+        const date = url.searchParams.get('date')  // YYYY-MM-DD (WIB)
 
         if (!crew_id) {
             return new Response(JSON.stringify({ error: 'crew_id is required' }), {
@@ -27,11 +62,14 @@ serve(async (req) => {
             })
         }
 
-        // Admin client — bypasses RLS
-        const supabase = createClient(
-            Deno.env.get('SUPABASE_URL')!,
-            Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
-        )
+        if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+            return new Response(JSON.stringify({ error: 'Invalid date format. Expected YYYY-MM-DD' }), {
+                status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+            })
+        }
+
+        // Admin client — bypasses RLS (only after auth check above)
+        const supabase = createClient(supabaseUrl, serviceRoleKey)
 
         // ── 1. Fetch crew ────────────────────────────────────────
         const { data: crew, error: crewErr } = await supabase
@@ -55,23 +93,26 @@ serve(async (req) => {
                 nama: crew.nama,
                 status_gaji: 'INTERN',
                 penalty_amount: 0,
+                total_bonus: 0,
                 net_pay: 0,
                 note: 'INTERN: semua kalkulasi penalti dan bonus dilewati',
             }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
         }
 
-        // ── 3. Fetch attendance records ──────────────────────────
+        // ── 3. Fetch COMPLETED attendance records ────────────────
         let query = supabase
             .from('attendance')
-            .select('id, clock_in, clock_out, shift_type, base_rate, late_minutes, penalty_amount, status')
+            .select('id, clock_in, clock_out, shift_type, base_rate, late_minutes, penalty_amount, bonus_amount, status')
             .eq('crew_id', crew_id)
+            .eq('status', 'COMPLETED')
             .order('clock_in', { ascending: false })
 
-        // Filter by date if provided
+        // Filter by WIB (UTC+7) day boundaries if date provided
         if (date) {
+            const nextDate = getNextDate(date)
             query = query
-                .gte('clock_in', `${date}T00:00:00.000Z`)
-                .lt('clock_in', `${date}T23:59:59.999Z`)
+                .gte('clock_in', `${date}T00:00:00+07:00`)
+                .lt('clock_in', `${nextDate}T00:00:00+07:00`)
         }
 
         const { data: records, error: attErr } = await query
@@ -85,8 +126,10 @@ serve(async (req) => {
         // ── 4. Aggregate payroll ─────────────────────────────────
         const totalLateMinutes = (records ?? []).reduce((s, r) => s + (r.late_minutes ?? 0), 0)
         const totalPenalty = (records ?? []).reduce((s, r) => s + (r.penalty_amount ?? 0), 0)
+        const totalBonus = (records ?? []).reduce((s, r) => s + (r.bonus_amount ?? 0), 0)
         const totalBaseRate = (records ?? []).reduce((s, r) => s + (r.base_rate ?? 0), 0)
-        const netPay = Math.max(0, totalBaseRate - totalPenalty)
+        const netPay = Math.max(0, totalBaseRate + totalBonus - totalPenalty)
+        const penaltyBlocks = Math.round(totalPenalty / PENALTY_PER_10M)
 
         return new Response(JSON.stringify({
             crew_id: crew.id,
@@ -94,12 +137,13 @@ serve(async (req) => {
             status_gaji: crew.status_gaji,
             records_count: (records ?? []).length,
             total_base_rate: totalBaseRate,
+            total_bonus: totalBonus,
             total_late_minutes: totalLateMinutes,
             total_penalty: totalPenalty,
             net_pay: netPay,
             breakdown: {
-                formula: `${totalBaseRate} (base) - ${totalPenalty} (penalty) = ${netPay} IDR`,
-                penalty_detail: `${totalLateMinutes} menit terlambat → ${Math.floor(totalLateMinutes / 10)} blok × ${PENALTY_PER_10M} IDR`,
+                formula: `${totalBaseRate} (base) + ${totalBonus} (bonus) - ${totalPenalty} (penalty) = ${netPay} IDR`,
+                penalty_detail: `${totalLateMinutes} menit terlambat → ${penaltyBlocks} blok × ${PENALTY_PER_10M} IDR`,
             },
         }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
 

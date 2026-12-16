@@ -20,10 +20,14 @@ export default defineConfig(({ mode }) => {
                         let bodyStr = ''
                         req.on('data', chunk => { bodyStr += chunk })
                         req.on('end', async () => {
-                            const targetUrl = appsScriptUrl || 'https://script.google.com/macros/s/AKfycbxpcgJGMxndIIoaqJ9knxJroTyhgYVxKoJlCTPVQ4QMtpnqNNFjKyuoE8PCvo_Zqr4/exec'
+                            if (!appsScriptUrl) {
+                                res.statusCode = 500
+                                res.setHeader('Content-Type', 'application/json')
+                                return res.end(JSON.stringify({ ok: false, error: 'VITE_APPS_SCRIPT_URL not configured' }))
+                            }
 
                             try {
-                                const response = await fetch(targetUrl, {
+                                const response = await fetch(appsScriptUrl, {
                                     method: 'POST',
                                     headers: { 'Content-Type': 'text/plain; charset=utf-8' },
                                     body: bodyStr,
@@ -32,8 +36,8 @@ export default defineConfig(({ mode }) => {
 
                                 const text = await response.text()
                                 res.setHeader('Content-Type', 'application/json')
-                                res.statusCode = 200
-                                res.end(text)
+                                res.statusCode = response.ok ? 200 : 502
+                                res.end(response.ok ? text : JSON.stringify({ ok: false, error: `Upstream HTTP ${response.status}` }))
                             } catch (e: any) {
                                 res.statusCode = 500
                                 res.setHeader('Content-Type', 'application/json')
@@ -55,7 +59,7 @@ export default defineConfig(({ mode }) => {
         },
         build: {
             outDir: 'dist',
-            sourcemap: true,
+            sourcemap: false,
         },
     }
 })
