@@ -6,6 +6,7 @@ import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import { supabase, normalizeInstagramHandle, type MpcMember } from '@mera/supabase'
 import { setMpcSession } from '@/lib/mpc'
+import { useLanguage } from '@/lib/i18n'
 
 const BG = '#FAF8F5'
 const CARD = '#FFFFFF'
@@ -17,6 +18,7 @@ const BORDER = 'rgba(98, 33, 40, 0.12)'
 
 export default function ClubLoginPage() {
     const router = useRouter()
+    const { tr } = useLanguage()
     const [identifier, setIdentifier] = useState('')
     const [birthDate, setBirthDate] = useState('')
     const [loading, setLoading] = useState(false)
@@ -28,11 +30,11 @@ export default function ClubLoginPage() {
 
         const raw = identifier.trim()
         if (!raw) {
-            setError('Please enter your Instagram Username or Member Code.')
+            setError(tr('Masukkan Username Instagram atau Kode Member.', 'Please enter your Instagram Username or Member Code.'))
             return
         }
         if (!/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) {
-            setError('Please enter your registered birth date.')
+            setError(tr('Masukkan tanggal lahir yang terdaftar.', 'Please enter your registered birth date.'))
             return
         }
 
@@ -53,13 +55,13 @@ export default function ClubLoginPage() {
 
             const member = data as MpcMember | null
             if (!member) {
-                setError('Member not found. Please check your Instagram Username or Member Code.')
+                setError(tr('Member tidak ditemukan. Cek kembali Username Instagram atau Kode Member.', 'Member not found. Please check your Instagram Username or Member Code.'))
                 setLoading(false)
                 return
             }
 
             if (member.birth_date !== birthDate) {
-                setError('Birth date does not match our records.')
+                setError(tr('Tanggal lahir tidak sesuai dengan data kami.', 'Birth date does not match our records.'))
                 setLoading(false)
                 return
             }
@@ -138,7 +140,7 @@ export default function ClubLoginPage() {
                             borderRadius: 999,
                         }}
                     >
-                        Join Now
+                        {tr('Daftar Sekarang', 'Join Now')}
                     </Link>
                 </div>
             </header>
@@ -171,10 +173,10 @@ export default function ClubLoginPage() {
                             color: MAROON,
                         }}
                     >
-                        My Member Card
+                        {tr('Kartu Member Saya', 'My Member Card')}
                     </h1>
                     <p style={{ fontSize: 13, color: '#4a3438', opacity: 0.82, margin: 0 }}>
-                        Passwordless sign in — just your Instagram / Code &amp; Birth Date.
+                        {tr('Masuk tanpa password — cukup Instagram / Kode & Tanggal Lahir.', 'Passwordless sign in — just your Instagram / Code & Birth Date.')}
                     </p>
                 </div>
 
@@ -193,12 +195,12 @@ export default function ClubLoginPage() {
                 >
                     <div>
                         <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: WOOD, marginBottom: 5 }}>
-                            Instagram Username or Member Code
+                            {tr('Username Instagram atau Kode Member', 'Instagram Username or Member Code')}
                         </label>
                         <input
                             type="text"
                             required
-                            placeholder="@username or MERA-26-XXXX"
+                            placeholder={tr('@username atau MERA-26-XXXX', '@username or MERA-26-XXXX')}
                             value={identifier}
                             onChange={e => setIdentifier(e.target.value)}
                             style={{
@@ -217,7 +219,7 @@ export default function ClubLoginPage() {
 
                     <div>
                         <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: WOOD, marginBottom: 5 }}>
-                            Birth Date (PIN)
+                            {tr('Tanggal Lahir (PIN)', 'Birth Date (PIN)')}
                         </label>
                         <input
                             type="date"
@@ -271,13 +273,13 @@ export default function ClubLoginPage() {
                             boxShadow: '0 6px 18px rgba(98, 33, 40, 0.24)',
                         }}
                     >
-                        {loading ? 'Checking...' : 'Open My Member Card →'}
+                        {loading ? tr('Memeriksa...', 'Checking...') : tr('Buka Kartu Member Saya →', 'Open My Member Card →')}
                     </button>
 
                     <div style={{ textAlign: 'center', fontSize: 12.5, color: TEXT_MUTED }}>
-                        Not a member yet?{' '}
+                        {tr('Belum jadi member?', 'Not a member yet?')}{' '}
                         <Link href="/member#daftar-member" style={{ color: MAROON, fontWeight: 700, textDecoration: 'none' }}>
-                            Join Méra Member Card
+                            {tr('Daftar Méra Member Card', 'Join Méra Member Card')}
                         </Link>
                     </div>
                 </form>

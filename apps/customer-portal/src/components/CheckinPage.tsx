@@ -5,11 +5,13 @@ import { useSearchParams } from 'next/navigation'
 import { supabase } from '@mera/supabase/client'
 import type { Registration } from '@mera/supabase'
 import { sanitizeSessionId } from '@/lib/sanitize'
+import { useLanguage } from '@/lib/i18n'
 
 const FONT = "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif"
 
 function CheckinContent() {
     const searchParams = useSearchParams()
+    const { lang, tr } = useLanguage()
     const [sessionId, setSessionId] = useState(searchParams.get('sid') ?? '')
     const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'already' | 'notfound' | 'error'>('idle')
     const [reg, setReg] = useState<Registration | null>(null)
@@ -47,8 +49,8 @@ function CheckinContent() {
         if (registration.status === 'EXPIRED' || registration.status === 'COMPLETED' || isKeepSlotExpired) {
             setErrorMsg(
                 registration.status === 'COMPLETED'
-                    ? 'Sesi booking ini sudah selesai (COMPLETED).'
-                    : 'Booking ini sudah kedaluwarsa (EXPIRED) dan tidak dapat check-in.',
+                    ? tr('Sesi booking ini sudah selesai (COMPLETED).', 'This booking session is already completed.')
+                    : tr('Booking ini sudah kedaluwarsa (EXPIRED) dan tidak dapat check-in.', 'This booking has expired and cannot be checked in.'),
             )
             setStatus('error')
             return
@@ -75,7 +77,7 @@ function CheckinContent() {
 
         setReg({ ...registration, checked_in_at: (checkedInAt as string) || new Date().toISOString() })
         setStatus('success')
-    }, [])
+    }, [tr])
 
     // If URL has ?sid= pre-filled, trigger check-in immediately on mount
     useEffect(() => {
@@ -135,15 +137,16 @@ function CheckinContent() {
             {(status === 'idle' || status === 'notfound' || status === 'error') && (
                 <form onSubmit={handleCheckin} style={{ width: '100%', maxWidth: 380 }}>
                     <div style={{ background: '#1C1C1E', borderRadius: 18, padding: '28px 24px', border: '1px solid #2C2C2E' }}>
-                        <p style={{ fontSize: 15, fontWeight: 700, marginBottom: 6, letterSpacing: '-0.01em' }}>Masukkan Booking ID</p>
+                        <p style={{ fontSize: 15, fontWeight: 700, marginBottom: 6, letterSpacing: '-0.01em' }}>{tr('Masukkan Booking ID', 'Enter Booking ID')}</p>
                         <p style={{ fontSize: 12, color: '#888', marginBottom: 20, lineHeight: 1.5 }}>
-                            Booking ID ada di tiket konfirmasimu, contoh: <code style={{ color: '#F5A623', fontFamily: 'monospace' }}>02-AYU-MR</code>
+                            {tr('Booking ID ada di tiket konfirmasimu, contoh:', 'Your Booking ID is on your confirmation ticket, e.g.:')}{' '}
+                            <code style={{ color: '#F5A623', fontFamily: 'monospace' }}>02-AYU-MR</code>
                         </p>
 
                         <input
                             value={sessionId}
                             onChange={e => setSessionId(e.target.value.toUpperCase())}
-                            placeholder="Contoh: 02-AYU-MR"
+                            placeholder={tr('Contoh: 02-AYU-MR', 'e.g. 02-AYU-MR')}
                             style={{
                                 width: '100%', padding: '14px 16px', fontSize: 18,
                                 fontFamily: 'monospace', fontWeight: 700, letterSpacing: '0.08em',
@@ -158,12 +161,12 @@ function CheckinContent() {
 
                         {status === 'notfound' && (
                             <p style={{ fontSize: 13, color: '#FF453A', marginTop: 10, fontWeight: 600 }}>
-                                ❌ Booking ID tidak ditemukan. Cek kembali tiketmu.
+                                {tr('❌ Booking ID tidak ditemukan. Cek kembali tiketmu.', '❌ Booking ID not found. Please check your ticket.')}
                             </p>
                         )}
                         {status === 'error' && (
                             <p style={{ fontSize: 13, color: '#FF453A', marginTop: 10, fontWeight: 600 }}>
-                                ❌ Terjadi kesalahan: {errorMsg}
+                                {tr('❌ Terjadi kesalahan:', '❌ Error:')} {errorMsg}
                             </p>
                         )}
 
@@ -179,7 +182,7 @@ function CheckinContent() {
                                 transition: 'all 0.15s',
                             }}
                         >
-                            ✓ Check-in Sekarang
+                            {tr('✓ Check-in Sekarang', '✓ Check In Now')}
                         </button>
                     </div>
                 </form>
@@ -189,7 +192,7 @@ function CheckinContent() {
             {status === 'loading' && (
                 <div style={{ textAlign: 'center' }}>
                     <p style={{ fontSize: 40, marginBottom: 12 }}>⏳</p>
-                    <p style={{ color: '#888', fontSize: 14 }}>Memverifikasi booking...</p>
+                    <p style={{ color: '#888', fontSize: 14 }}>{tr('Memverifikasi booking...', 'Verifying booking...')}</p>
                 </div>
             )}
 
@@ -197,21 +200,21 @@ function CheckinContent() {
             {status === 'success' && reg && (
                 <div style={{ width: '100%', maxWidth: 380, textAlign: 'center' }}>
                     <p style={{ fontSize: 56, marginBottom: 4 }}>✅</p>
-                    <h2 style={{ fontSize: 22, fontWeight: 800, margin: '0 0 6px', letterSpacing: '-0.03em' }}>Check-in Berhasil!</h2>
-                    <p style={{ fontSize: 14, color: '#888', marginBottom: 28 }}>Selamat datang di Méra SelfStudio!</p>
+                    <h2 style={{ fontSize: 22, fontWeight: 800, margin: '0 0 6px', letterSpacing: '-0.03em' }}>{tr('Check-in Berhasil!', 'Check-in Successful!')}</h2>
+                    <p style={{ fontSize: 14, color: '#888', marginBottom: 28 }}>{tr('Selamat datang di Méra SelfStudio!', 'Welcome to Méra SelfStudio!')}</p>
 
                     <div style={{ background: '#1C1C1E', borderRadius: 18, padding: '24px', border: '1px solid #2C2C2E', textAlign: 'left' }}>
-                        <Row label="Nama" value={reg.customer_name} />
+                        <Row label={tr('Nama', 'Name')} value={reg.customer_name} />
                         <Row label="Booking ID" value={reg.session_id ?? '—'} mono />
                         <Row label="Studio" value={`${roomEmoji[room] ?? '📷'} ${room}`} />
                         {reg.preferred_date && (
-                            <Row label="Jadwal" value={`${new Date(/^\d{4}-\d{2}-\d{2}$/.test(reg.preferred_date) ? `${reg.preferred_date}T12:00:00Z` : reg.preferred_date).toLocaleDateString('id-ID', { dateStyle: 'medium', timeZone: 'UTC' })}${reg.preferred_time ? ` · ${reg.preferred_time} WIB` : ''}`} />
+                            <Row label={tr('Jadwal', 'Schedule')} value={`${new Date(/^\d{4}-\d{2}-\d{2}$/.test(reg.preferred_date) ? `${reg.preferred_date}T12:00:00Z` : reg.preferred_date).toLocaleDateString(lang === 'en' ? 'en-US' : 'id-ID', { dateStyle: 'medium', timeZone: 'UTC' })}${reg.preferred_time ? ` · ${reg.preferred_time} WIB` : ''}`} />
                         )}
                         <Row label="Check-in" value={`${checkinTime} WIB`} highlight />
                     </div>
 
                     <p style={{ fontSize: 12, color: '#555', marginTop: 20, lineHeight: 1.6 }}>
-                        Silakan tunggu, crew kami akan segera memandu sesimu. 📸
+                        {tr('Silakan tunggu, crew kami akan segera memandu sesimu. 📸', 'Please wait, our crew will guide your session shortly. 📸')}
                     </p>
                 </div>
             )}
@@ -220,18 +223,18 @@ function CheckinContent() {
             {status === 'already' && reg && (
                 <div style={{ width: '100%', maxWidth: 380, textAlign: 'center' }}>
                     <p style={{ fontSize: 56, marginBottom: 4 }}>🎟️</p>
-                    <h2 style={{ fontSize: 20, fontWeight: 800, margin: '0 0 6px', letterSpacing: '-0.03em' }}>Sudah Check-in</h2>
+                    <h2 style={{ fontSize: 20, fontWeight: 800, margin: '0 0 6px', letterSpacing: '-0.03em' }}>{tr('Sudah Check-in', 'Already Checked In')}</h2>
                     <p style={{ fontSize: 14, color: '#888', marginBottom: 28 }}>
-                        Booking ini sudah check-in pukul <strong style={{ color: '#FFFFFF' }}>{checkinTime} WIB</strong>.
+                        {tr('Booking ini sudah check-in pukul', 'This booking already checked in at')} <strong style={{ color: '#FFFFFF' }}>{checkinTime} WIB</strong>.
                     </p>
 
                     <div style={{ background: '#1C1C1E', borderRadius: 18, padding: '24px', border: '1px solid #2C2C2E', textAlign: 'left' }}>
-                        <Row label="Nama" value={reg.customer_name} />
+                        <Row label={tr('Nama', 'Name')} value={reg.customer_name} />
                         <Row label="Booking ID" value={reg.session_id ?? '—'} mono />
                         <Row label="Studio" value={`${roomEmoji[room] ?? '📷'} ${room}`} />
                     </div>
 
-                    <p style={{ fontSize: 12, color: '#555', marginTop: 20 }}>Ada masalah? Hubungi crew kami. 🙋</p>
+                    <p style={{ fontSize: 12, color: '#555', marginTop: 20 }}>{tr('Ada masalah? Hubungi crew kami. 🙋', 'Need help? Contact our crew. 🙋')}</p>
                 </div>
             )}
         </div>

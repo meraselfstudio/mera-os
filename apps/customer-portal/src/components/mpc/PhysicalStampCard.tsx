@@ -7,6 +7,7 @@ import {
     type MpcDayType,
     type MpcMember,
 } from '@mera/supabase'
+import { useLanguage } from '@/lib/i18n'
 
 interface PhysicalStampCardProps {
     member: MpcMember
@@ -28,6 +29,7 @@ export default function PhysicalStampCard({
     todayDayType,
     compact = false,
 }: PhysicalStampCardProps) {
+    const { tr } = useLanguage()
     const prevHauseRef = useRef<number>(member.hause_stamps)
     const prevStudioRef = useRef<number>(member.studio_stamps)
     const [freshHauseFrom, setFreshHauseFrom] = useState<number | null>(null)
@@ -116,7 +118,7 @@ export default function PhysicalStampCard({
                                 STAMP CARD · MÉRA HAUSE
                             </div>
                             <div style={{ fontSize: 13, color: WOOD, fontWeight: 700, marginTop: 2 }}>
-                                {member.hause_stamps} / {MPC_HAUSE_STAMP_TARGET} Stamps Collected
+                                {member.hause_stamps} / {MPC_HAUSE_STAMP_TARGET} {tr('Stamp Terkumpul', 'Stamps Collected')}
                             </div>
                         </div>
                         {todayDayType && (
@@ -134,8 +136,8 @@ export default function PhysicalStampCard({
                                 }}
                             >
                                 {todayDayType === 'weekday'
-                                    ? 'Weekday (Mon–Thu): +2 if ≥50k'
-                                    : 'Weekend (Fri–Sun): +1 Stamp'}
+                                    ? tr('Weekday (Sen–Kam): +2 jika ≥50rb', 'Weekday (Mon–Thu): +2 if ≥50k')
+                                    : tr('Weekend (Jum–Min): +1 Stamp', 'Weekend (Fri–Sun): +1 Stamp')}
                             </span>
                         )}
                     </div>
@@ -240,8 +242,8 @@ export default function PhysicalStampCard({
                     </div>
 
                     <div style={{ fontSize: 11.5, color: TEXT_MUTED, marginTop: 10, lineHeight: 1.5 }}>
-                        <strong style={{ color: WOOD }}>#5:</strong> Free 1 Regular Drink (Weekday Mon–Thu) •{' '}
-                        <strong style={{ color: WOOD }}>#10:</strong> Free Photo Session + Drink + Merch + Méra Member VIP
+                        <strong style={{ color: WOOD }}>#5:</strong> {tr('Gratis 1 Minuman Reguler (Weekday Sen–Kam)', 'Free 1 Regular Drink (Weekday Mon–Thu)')} •{' '}
+                        <strong style={{ color: WOOD }}>#10:</strong> {tr('Gratis Sesi Foto + Minuman + Merch + Méra Member VIP', 'Free Photo Session + Drink + Merch + Méra Member VIP')}
                     </div>
                 </div>
 
@@ -269,7 +271,7 @@ export default function PhysicalStampCard({
                                 STAMP CARD · MÉRA SELF STUDIO
                             </div>
                             <div style={{ fontSize: 13, color: WOOD, fontWeight: 700, marginTop: 2 }}>
-                                {member.studio_stamps} / {MPC_STUDIO_STAMP_TARGET} Stamps Collected
+                                {member.studio_stamps} / {MPC_STUDIO_STAMP_TARGET} {tr('Stamp Terkumpul', 'Stamps Collected')}
                             </div>
                         </div>
                         <span
@@ -279,7 +281,7 @@ export default function PhysicalStampCard({
                                 color: TEXT_MUTED,
                             }}
                         >
-                            Weekday (Mon–Thu): +2 · Weekend (Fri–Sun): +1
+                            {tr('Weekday (Sen–Kam): +2 · Weekend (Jum–Min): +1', 'Weekday (Mon–Thu): +2 · Weekend (Fri–Sun): +1')}
                         </span>
                     </div>
 
@@ -382,8 +384,8 @@ export default function PhysicalStampCard({
                     </div>
 
                     <div style={{ fontSize: 11.5, color: TEXT_MUTED, marginTop: 10, lineHeight: 1.5 }}>
-                        <strong style={{ color: WOOD }}>#3:</strong> Free 1 Regular Photo Session •{' '}
-                        <strong style={{ color: WOOD }}>#5:</strong> Free Photo Session + Drink + Merch + Méra Member VIP
+                        <strong style={{ color: WOOD }}>#3:</strong> {tr('Gratis 1 Sesi Foto Reguler', 'Free 1 Regular Photo Session')} •{' '}
+                        <strong style={{ color: WOOD }}>#5:</strong> {tr('Gratis Sesi Foto + Minuman + Merch + Méra Member VIP', 'Free Photo Session + Drink + Merch + Méra Member VIP')}
                     </div>
                 </div>
             </div>

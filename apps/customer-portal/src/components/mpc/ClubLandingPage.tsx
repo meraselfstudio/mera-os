@@ -21,6 +21,7 @@ import {
 } from '@mera/supabase'
 import { compressAvatarImage, generateMpcDynamicQRIS, getMpcSession, setMpcSession } from '@/lib/mpc'
 import MeraDigitalMemberCard from './MeraDigitalMemberCard'
+import { useLanguage } from '@/lib/i18n'
 
 const BG = '#FAF8F5'
 const CARD = '#FFFFFF'
@@ -31,6 +32,7 @@ const TEXT_MUTED = '#6E6E73'
 const BORDER = 'rgba(98, 33, 40, 0.12)'
 
 export default function ClubLandingPage() {
+    const { tr } = useLanguage()
     const [fullName, setFullName] = useState('')
     const [instagram, setInstagram] = useState('')
     const [birthDate, setBirthDate] = useState('')
@@ -303,7 +305,7 @@ export default function ClubLandingPage() {
                             borderRadius: 999,
                         }}
                     >
-                        {hasSession ? 'My Card' : 'Log In'}
+                        {hasSession ? tr('Kartuku', 'My Card') : tr('Masuk', 'Log In')}
                     </Link>
                 </div>
             </header>
@@ -321,10 +323,10 @@ export default function ClubLandingPage() {
                             color: MAROON,
                         }}
                     >
-                        Join Méra Member Card
+                        {tr('Daftar Méra Member Card', 'Join Méra Member Card')}
                     </h1>
                     <p style={{ fontSize: 13, color: '#4a3438', opacity: 0.82, margin: 0, lineHeight: 1.5 }}>
-                        <strong>Rp {MPC_PRICE_NEW.toLocaleString('id-ID')}</strong> / 90 days · Renew from Rp {MPC_PRICE_EARLY_RENEWAL.toLocaleString('id-ID')}
+                        <strong>Rp {MPC_PRICE_NEW.toLocaleString('id-ID')}</strong> / {tr('90 hari', '90 days')} · {tr('Perpanjang mulai', 'Renew from')} Rp {MPC_PRICE_EARLY_RENEWAL.toLocaleString('id-ID')}
                     </p>
                 </div>
 
@@ -347,9 +349,9 @@ export default function ClubLandingPage() {
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                                     <label style={{ fontSize: 12, fontWeight: 700, color: WOOD }}>
-                                        Choose Your Card Design
+                                        {tr('Pilih Desain Kartu', 'Choose Your Card Design')}
                                     </label>
-                                    <span style={{ fontSize: 11, color: TEXT_MUTED }}>Live preview</span>
+                                    <span style={{ fontSize: 11, color: TEXT_MUTED }}>{tr('Pratinjau langsung', 'Live preview')}</span>
                                 </div>
 
                                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
@@ -407,12 +409,12 @@ export default function ClubLandingPage() {
 
                             <div>
                                 <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: WOOD, marginBottom: 5 }}>
-                                    Full Name
+                                    {tr('Nama Lengkap', 'Full Name')}
                                 </label>
                                 <input
                                     type="text"
                                     required
-                                    placeholder="e.g. Ajeng Febria"
+                                    placeholder={tr('cth. Ajeng Febria', 'e.g. Ajeng Febria')}
                                     value={fullName}
                                     onChange={e => setFullName(e.target.value)}
                                     style={{
@@ -432,7 +434,7 @@ export default function ClubLandingPage() {
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: 12 }}>
                                 <div>
                                     <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: WOOD, marginBottom: 5 }}>
-                                        Instagram Username
+                                        {tr('Username Instagram', 'Instagram Username')}
                                     </label>
                                     <div style={{ position: 'relative' }}>
                                         <span style={{ position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)', color: TEXT_MUTED, fontWeight: 600, fontSize: 14 }}>
@@ -461,7 +463,7 @@ export default function ClubLandingPage() {
 
                                 <div>
                                     <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: WOOD, marginBottom: 5 }}>
-                                        Birth Date (Login PIN)
+                                        {tr('Tanggal Lahir (PIN Login)', 'Birth Date (Login PIN)')}
                                     </label>
                                     <input
                                         type="date"
@@ -530,16 +532,16 @@ export default function ClubLandingPage() {
                                     )}
                                     <div style={{ minWidth: 0 }}>
                                         <div style={{ fontSize: 12.5, fontWeight: 700, color: WOOD }}>
-                                            Member Card Avatar
+                                            {tr('Foto Profil Member Card', 'Member Card Avatar')}
                                         </div>
                                         <div style={{ fontSize: 11, color: TEXT_MUTED, marginTop: 2, lineHeight: 1.4 }}>
                                             {compressingPhoto
-                                                ? 'Compressing photo...'
+                                                ? tr('Mengompres foto...', 'Compressing photo...')
                                                 : avatarPreviewUrl
-                                                ? `Photo ready (${avatarSizeKb ?? '~'} KB, auto-compressed)`
+                                                ? tr(`Foto siap (${avatarSizeKb ?? '~'} KB, otomatis dikompres)`, `Photo ready (${avatarSizeKb ?? '~'} KB, auto-compressed)`)
                                                 : fullName.trim()
-                                                ? `Using your initials "${previewInitials}" as avatar — free 5-min studio shoot included!`
-                                                : 'Enter your name for an initials avatar, or upload a photo now.'}
+                                                ? tr(`Memakai inisial "${previewInitials}" — gratis sesi foto studio 5 menit!`, `Using your initials "${previewInitials}" as avatar — free 5-min studio shoot included!`)
+                                                : tr('Masukkan namamu untuk avatar inisial, atau unggah foto sekarang.', 'Enter your name for an initials avatar, or upload a photo now.')}
                                         </div>
                                     </div>
                                 </div>
@@ -576,7 +578,7 @@ export default function ClubLandingPage() {
                                             cursor: 'pointer',
                                         }}
                                     >
-                                        📷 Take Photo
+                                        {tr('📷 Ambil Foto', '📷 Take Photo')}
                                     </button>
                                     <button
                                         type="button"
@@ -593,7 +595,7 @@ export default function ClubLandingPage() {
                                             cursor: 'pointer',
                                         }}
                                     >
-                                        🖼️ From Gallery
+                                        {tr('🖼️ Dari Galeri', '🖼️ From Gallery')}
                                     </button>
                                     <button
                                         type="button"
@@ -610,7 +612,7 @@ export default function ClubLandingPage() {
                                             cursor: 'pointer',
                                         }}
                                     >
-                                        ✨ Skip for Now
+                                        {tr('✨ Lewati Dulu', '✨ Skip for Now')}
                                     </button>
                                 </div>
                             </div>
@@ -639,13 +641,13 @@ export default function ClubLandingPage() {
                                     boxShadow: '0 6px 18px rgba(98, 33, 40, 0.24)',
                                 }}
                             >
-                                {submitting ? 'Creating Your Card...' : 'Create My Member Card →'}
+                                {submitting ? tr('Membuat Kartumu...', 'Creating Your Card...') : tr('Buat Member Card Saya →', 'Create My Member Card →')}
                             </button>
 
                             <div style={{ textAlign: 'center', fontSize: 12.5, color: TEXT_MUTED }}>
-                                Already a member?{' '}
+                                {tr('Sudah jadi member?', 'Already a member?')}{' '}
                                 <Link href="/member/login" style={{ color: MAROON, fontWeight: 700, textDecoration: 'none' }}>
-                                    Open My Member Card
+                                    {tr('Buka Kartu Member Saya', 'Open My Member Card')}
                                 </Link>
                             </div>
                         </form>
@@ -653,20 +655,23 @@ export default function ClubLandingPage() {
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
                             <div style={{ textAlign: 'center' }}>
                                 <div style={{ display: 'inline-block', padding: '5px 12px', borderRadius: 999, background: '#FEF3C7', color: '#92400E', fontSize: 11, fontWeight: 800, letterSpacing: '0.05em', marginBottom: 8 }}>
-                                    NOT ACTIVE YET — PENDING PAYMENT
+                                    {tr('BELUM AKTIF — MENUNGGU PEMBAYARAN', 'NOT ACTIVE YET — PENDING PAYMENT')}
                                 </div>
                                 <h2 style={{ fontSize: 22, fontWeight: 800, color: WOOD, margin: '0 0 4px' }}>
-                                    Your Card Preview Is Ready!
+                                    {tr('Pratinjau Kartumu Sudah Siap!', 'Your Card Preview Is Ready!')}
                                 </h2>
                                 <p style={{ fontSize: 13, color: TEXT_MUTED, margin: 0, lineHeight: 1.5 }}>
-                                    Show the QR Code below at <strong>Méra Hause / Studio cashier</strong> to activate on the spot, or pay via QRIS &amp; confirm on IG DM.
+                                    {tr(
+                                        'Tunjukkan QR Code di bawah ke kasir Méra Hause / Studio untuk aktivasi langsung, atau bayar via QRIS & konfirmasi via IG DM.',
+                                        'Show the QR Code below at Méra Hause / Studio cashier to activate on the spot, or pay via QRIS & confirm on IG DM.',
+                                    )}
                                 </p>
                             </div>
 
                             <MeraDigitalMemberCard
                                 member={registeredMember}
                                 compact
-                                pendingBadgeLabel="NOT ACTIVE YET — PENDING PAYMENT"
+                                pendingBadgeLabel={tr('BELUM AKTIF — MENUNGGU PEMBAYARAN', 'NOT ACTIVE YET — PENDING PAYMENT')}
                             />
 
                             <div
@@ -680,10 +685,10 @@ export default function ClubLandingPage() {
                                     lineHeight: 1.55,
                                 }}
                             >
-                                <strong>2 Easy Ways to Activate (Rp {MPC_PRICE_NEW.toLocaleString('id-ID')} / 90 Days):</strong>
+                                <strong>{tr(`2 Cara Mudah Aktivasi (Rp ${MPC_PRICE_NEW.toLocaleString('id-ID')} / 90 Hari):`, `2 Easy Ways to Activate (Rp ${MPC_PRICE_NEW.toLocaleString('id-ID')} / 90 Days):`)}</strong>
                                 <ol style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-                                    <li><strong>At the Cashier:</strong> Show your card QR Code at Méra Hause or Méra Self Studio and pay on the spot.</li>
-                                    <li><strong>Online via QRIS &amp; IG DM:</strong> Scan QRIS below, then copy &amp; send your payment proof to <strong>@mera.selfstudio</strong>.</li>
+                                    <li><strong>{tr('Di Kasir:', 'At the Cashier:')}</strong> {tr('Tunjukkan QR Code kartumu di Méra Hause atau Méra Self Studio dan bayar di tempat.', 'Show your card QR Code at Méra Hause or Méra Self Studio and pay on the spot.')}</li>
+                                    <li><strong>{tr('Online via QRIS & IG DM:', 'Online via QRIS & IG DM:')}</strong> {tr('Scan QRIS di bawah, lalu salin & kirim bukti bayar ke @mera.selfstudio.', 'Scan QRIS below, then copy & send your payment proof to @mera.selfstudio.')}</li>
                                 </ol>
                             </div>
 

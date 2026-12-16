@@ -11,6 +11,7 @@ import { sanitizeSessionId } from '@/lib/sanitize'
 import { getMpcSession } from '@/lib/mpc'
 import QRCode from 'react-qr-code'
 import PhoneboothPromoCard from './PhoneboothPromoCard'
+import { useLanguage } from '@/lib/i18n'
 
 // ── Constants & Design Tokens ────────────────────────────────────
 
@@ -252,6 +253,7 @@ function generateDynamicQRIS(amount: number) {
 
 // ── Main Component ──────────────────────────────────────────────
 export default function BookingFlow() {
+    const { lang, tr } = useLanguage()
     const searchParams = useSearchParams()
     const [step, setStep] = useState<Step>('studio')
     const [state, setState] = useState<BookingState>(INITIAL)
@@ -713,7 +715,7 @@ export default function BookingFlow() {
 
                 {/* Right Link */}
                 <div style={{ justifySelf: 'end', display: 'flex', gap: 16, alignItems: 'center' }}>
-                    <Link href="/pricelist" style={{ fontSize: 12, color: TEXT_SEC, textDecoration: 'none', fontWeight: 600, opacity: 0.7 }}>Pricelist</Link>
+                    <Link href="/pricelist" style={{ fontSize: 12, color: TEXT_SEC, textDecoration: 'none', fontWeight: 600, opacity: 0.7 }}>{tr('Daftar Harga', 'Pricelist')}</Link>
                 </div>
             </nav>
 
@@ -729,7 +731,7 @@ export default function BookingFlow() {
                             height: 2, background: MAROON, zIndex: 2, transition: 'width 0.3s ease'
                         }} />
 
-                        {['Studio', 'Paket', 'Jadwal', 'Data Diri'].map((label, idx) => {
+                        {[tr('Studio', 'Studio'), tr('Paket', 'Package'), tr('Jadwal', 'Schedule'), tr('Data Diri', 'Details')].map((label, idx) => {
                             const isDone = currentStepIdx > idx
                             const isCurrent = currentStepIdx === idx
                             return (
@@ -764,7 +766,7 @@ export default function BookingFlow() {
                         <div style={{ textAlign: 'center', marginBottom: 28 }}>
                             <p style={{ fontSize: 11, fontWeight: 700, color: MAROON, letterSpacing: '0.15em', textTransform: 'uppercase', marginBottom: 8 }}>Step 1/4</p>
                             <h1 style={{ margin: 0, fontSize: 'clamp(1.8rem, 4vw, 2.4rem)', fontWeight: 700, fontFamily: SERIF, fontStyle: 'italic', color: TEXT }}>
-                                Pilih Studio
+                                {tr('Pilih Studio', 'Choose Studio')}
                             </h1>
                         </div>
 
@@ -818,7 +820,7 @@ export default function BookingFlow() {
                                 border: 'none', cursor: 'pointer', boxShadow: '0 8px 24px rgba(98,33,40,0.25)',
                                 opacity: state.selectedRoom ? 1 : 0.5
                             }}>
-                            Lanjut →
+                            {tr('Lanjut →', 'Continue →')}
                         </button>
                     </section>
                 )}
@@ -829,7 +831,7 @@ export default function BookingFlow() {
                         <div style={{ textAlign: 'center', marginBottom: 28 }}>
                             <p style={{ fontSize: 11, fontWeight: 700, color: MAROON, letterSpacing: '0.15em', textTransform: 'uppercase', marginBottom: 8 }}>Step 2/4</p>
                             <h1 style={{ margin: 0, fontSize: 'clamp(1.8rem, 4vw, 2.4rem)', fontWeight: 700, fontFamily: SERIF, fontStyle: 'italic', color: TEXT }}>
-                                Pilih Paket
+                                {tr('Pilih Paket', 'Choose Package')}
                             </h1>
                             <p style={{ margin: '6px 0 0', fontSize: 14, color: TEXT_SEC, opacity: 0.6 }}>
                                 Studio: <strong style={{ color: MAROON }}>{state.selectedRoom}</strong>
@@ -878,14 +880,14 @@ export default function BookingFlow() {
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
                                     <div>
                                         <h3 style={{ margin: 0, fontSize: 14, fontWeight: 700, color: TEXT }}>
-                                            Jumlah Orang ({state.pax} Pax)
+                                            {tr('Jumlah Orang', 'Number of Guests')} ({state.pax} Pax)
                                         </h3>
                                         <p style={{ margin: '4px 0 0', fontSize: 12, color: TEXT_SEC, opacity: 0.6 }}>
                                             {state.selectedPackage.nama.includes('Party')
-                                                ? 'Termasuk 8 orang (Tambahan orang +Rp 25.000/orang)'
+                                                ? tr('Termasuk 8 orang (Tambahan orang +Rp 25.000/orang)', 'Includes 8 guests (Extra guest +Rp 25.000/person)')
                                                 : state.selectedPackage.nama.includes('Pas Photo')
-                                                ? `Termasuk ${state.selectedPackage.max_orang} orang`
-                                                : 'Termasuk 2 orang (Tambahan orang +Rp 25.000/orang)'}
+                                                ? tr(`Termasuk ${state.selectedPackage.max_orang} orang`, `Includes ${state.selectedPackage.max_orang} guest(s)`)
+                                                : tr('Termasuk 2 orang (Tambahan orang +Rp 25.000/orang)', 'Includes 2 guests (Extra guest +Rp 25.000/person)')}
                                         </p>
                                     </div>
 
@@ -934,7 +936,7 @@ export default function BookingFlow() {
                         {needsVariant && (
                             <div style={{ background: 'rgba(255,255,255,0.7)', border: '1px solid rgba(98,33,40,0.1)', borderRadius: 20, padding: 20, marginBottom: 28 }}>
                                 <h3 style={{ margin: '0 0 4px', fontSize: 14, fontWeight: 700, color: TEXT }}>
-                                    Pilih Warna Background <span style={{ color: MAROON }}>*</span>
+                                    {tr('Pilih Warna Background', 'Choose Backdrop Color')} <span style={{ color: MAROON }}>*</span>
                                 </h3>
 
                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
@@ -963,9 +965,12 @@ export default function BookingFlow() {
                         {/* Optional Add-on Selector */}
                         {showAddonSelector && (
                             <div style={{ background: 'rgba(255,255,255,0.7)', border: '1px solid rgba(98,33,40,0.1)', borderRadius: 20, padding: 20, marginBottom: 28 }}>
-                                <h3 style={{ margin: '0 0 4px', fontSize: 14, fontWeight: 700, color: TEXT }}>+ Add-Ons (Opsional)</h3>
+                                <h3 style={{ margin: '0 0 4px', fontSize: 14, fontWeight: 700, color: TEXT }}>{tr('+ Add-Ons (Opsional)', '+ Add-Ons (Optional)')}</h3>
                                 <p style={{ margin: '0 0 16px', fontSize: 12, color: TEXT_SEC, opacity: 0.6 }}>
-                                    Paket ini menghasilkan softfile Hitam-Putih. Tambahkan Add-Ons dibawah untuk mendapat cetak dan softfile Ter-Edit dan Berwarna.
+                                    {tr(
+                                        'Paket ini menghasilkan softfile Hitam-Putih. Tambahkan Add-Ons dibawah untuk mendapat cetak dan softfile Ter-Edit dan Berwarna.',
+                                        'This package includes Black & White soft copies. Add this option below to receive Edited & Colored prints and soft copies.',
+                                    )}
                                 </p>
 
                                 <div onClick={() => {
@@ -981,7 +986,9 @@ export default function BookingFlow() {
                                 }}>
                                     <div>
                                         <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: TEXT }}>Edited + Colored</p>
-                                        <p style={{ margin: '2px 0 0', fontSize: 11, color: TEXT_SEC, opacity: 0.6 }}>Dapatkan cetak dan softfile Ter-Edit dan Berwarna (+{formatIDR(addonDisplayPrice)})</p>
+                                        <p style={{ margin: '2px 0 0', fontSize: 11, color: TEXT_SEC, opacity: 0.6 }}>
+                                            {tr(`Dapatkan cetak dan softfile Ter-Edit dan Berwarna (+${formatIDR(addonDisplayPrice)})`, `Get Edited & Colored prints and soft copies (+${formatIDR(addonDisplayPrice)})`)}
+                                        </p>
                                     </div>
                                     <input type="checkbox" checked={state.selectedAddons.includes(ADDON_EDITED_COLORED)} readOnly style={{ accentColor: MAROON, width: 18, height: 18 }} />
                                 </div>
@@ -996,7 +1003,7 @@ export default function BookingFlow() {
                                 border: 'none', cursor: 'pointer', boxShadow: '0 8px 24px rgba(98,33,40,0.25)',
                                 opacity: isPackageStepComplete ? 1 : 0.5
                             }}>
-                            Lanjut →
+                            {tr('Lanjut →', 'Continue →')}
                         </button>
                     </section>
                 )}
@@ -1007,17 +1014,17 @@ export default function BookingFlow() {
                         <div style={{ textAlign: 'center', marginBottom: 12 }}>
                             <p style={{ fontSize: 10, fontWeight: 700, color: MAROON, letterSpacing: '0.15em', textTransform: 'uppercase', margin: '0 0 2px' }}>Step 3/4</p>
                             <h1 style={{ margin: 0, fontSize: 20, fontWeight: 700, fontFamily: SERIF, fontStyle: 'italic', color: TEXT }}>
-                                Pilih Tanggal & Jam
+                                {tr('Pilih Tanggal & Jam', 'Choose Date & Time')}
                             </h1>
                             <p style={{ margin: '2px 0 0', fontSize: 12, color: TEXT_SEC, opacity: 0.6 }}>
-                                Paket: <strong style={{ color: MAROON }}>{state.selectedPackage?.nama}</strong>
+                                {tr('Paket:', 'Package:')} <strong style={{ color: MAROON }}>{state.selectedPackage?.nama}</strong>
                             </p>
                         </div>
 
                         {/* Date Picker Scrollable Pills */}
                         <div style={{ marginBottom: 12 }}>
                             <label style={{ display: 'block', fontSize: 10, fontWeight: 700, color: TEXT_SEC, marginBottom: 6, opacity: 0.7, letterSpacing: '0.05em' }}>
-                                Pilih Tanggal Sesi Foto
+                                {tr('Pilih Tanggal Sesi Foto', 'Select Session Date')}
                             </label>
                             <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none', paddingBottom: 4, margin: '0 -20px', paddingInline: 20 }}>
                                 <div style={{ display: 'flex', gap: 8, width: 'max-content' }}>
@@ -1063,26 +1070,26 @@ export default function BookingFlow() {
                             <div style={{ background: 'rgba(255,255,255,0.75)', border: '1px solid rgba(98,33,40,0.1)', borderRadius: 16, padding: 12, marginBottom: 14 }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
                                     <label style={{ fontSize: 10, fontWeight: 700, color: TEXT_SEC, opacity: 0.7, letterSpacing: '0.05em' }}>
-                                        Pilih Slot Waktu Sesi Foto
+                                        {tr('Pilih Slot Waktu Sesi Foto', 'Select Session Time Slot')}
                                     </label>
                                     <span style={{ fontSize: 10, color: MAROON, fontWeight: 700 }}>
-                                        {availableSlots.length} slot tersisa
+                                        {availableSlots.length} {tr('slot tersisa', 'slots left')}
                                     </span>
                                 </div>
 
                                 {isGranmaRoom(state.selectedRoom) && GRANMA_EVENING_ONLY_DATES.includes(state.preferredDate) && (
                                     <p style={{ fontSize: 11, color: MAROON, background: 'rgba(98,33,40,0.07)', padding: '6px 10px', borderRadius: 8, margin: '0 0 10px', fontWeight: 600 }}>
-                                        ℹ️ Granma&apos;s Closet pada 19 &amp; 20 Desember 2026 hanya buka mulai jam 18:00 WIB.
+                                        {tr("ℹ️ Granma's Closet pada 19 & 20 Desember 2026 hanya buka mulai jam 18:00 WIB.", "ℹ️ Granma's Closet on Dec 19 & 20, 2026 is only open from 18:00 WIB.")}
                                     </p>
                                 )}
 
                                 {CLOSED_DATES.includes(state.preferredDate) ? (
                                     <div style={{ textAlign: 'center', color: MAROON, fontSize: 13, padding: '16px 0', fontWeight: 700 }}>
-                                        🔴 Méra Studio Libur / Tutup pada tanggal ini ({state.preferredDate}). Pendaftaran tidak dibuka.
+                                        {tr(`🔴 Méra Studio Libur / Tutup pada tanggal ini (${state.preferredDate}). Pendaftaran tidak dibuka.`, `🔴 Méra Studio is closed on this date (${state.preferredDate}). Bookings are unavailable.`)}
                                     </div>
                                 ) : availableSlots.length === 0 ? (
                                     <p style={{ textAlign: 'center', color: TEXT_SEC, opacity: 0.6, fontSize: 12, padding: '12px 0', margin: 0 }}>
-                                        Semua slot untuk tanggal ini sudah penuh. Silakan pilih tanggal lain.
+                                        {tr('Semua slot untuk tanggal ini sudah penuh. Silakan pilih tanggal lain.', 'All slots for this date are full. Please select another date.')}
                                     </p>
                                 ) : (
                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
@@ -1116,7 +1123,7 @@ export default function BookingFlow() {
                                 border: 'none', cursor: 'pointer', boxShadow: '0 6px 20px rgba(98,33,40,0.22)',
                                 opacity: state.preferredDate && state.preferredTime ? 1 : 0.5
                             }}>
-                            Lanjut →
+                            {tr('Lanjut →', 'Continue →')}
                         </button>
                     </section>
                 )}
@@ -1127,10 +1134,10 @@ export default function BookingFlow() {
                         <div style={{ textAlign: 'center', marginBottom: 28 }}>
                             <p style={{ fontSize: 11, fontWeight: 700, color: MAROON, letterSpacing: '0.15em', textTransform: 'uppercase', marginBottom: 8 }}>Step 4/4</p>
                             <h1 style={{ margin: 0, fontSize: 'clamp(1.8rem, 4vw, 2.4rem)', fontWeight: 700, fontFamily: SERIF, fontStyle: 'italic', color: TEXT }}>
-                                Data Diri
+                                {tr('Data Diri', 'Your Details')}
                             </h1>
                             <p style={{ margin: '6px 0 0', fontSize: 14, color: TEXT_SEC, opacity: 0.6 }}>
-                                Masukkan nama kamu dan instagram untuk pengiriman soft file dan komunikasi lainnya.
+                                {tr('Masukkan nama kamu dan instagram untuk pengiriman soft file dan komunikasi lainnya.', 'Enter your name and Instagram handle for soft copy delivery and session updates.')}
                             </p>
                         </div>
 
@@ -1220,7 +1227,7 @@ export default function BookingFlow() {
                         {/* Customer Form */}
                         <div style={{ background: 'rgba(255,255,255,0.7)', border: '1px solid rgba(98,33,40,0.1)', borderRadius: 20, padding: 20, marginBottom: 24 }}>
                             <div style={{ marginBottom: 16 }}>
-                                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: TEXT_SEC, marginBottom: 6 }}>Nama*</label>
+                                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: TEXT_SEC, marginBottom: 6 }}>{tr('Nama*', 'Name*')}</label>
                                 <input type="text"
                                     placeholder="..."
                                     value={state.customerName}
@@ -1245,19 +1252,25 @@ export default function BookingFlow() {
                                         fontSize: 14, outline: 'none', boxSizing: 'border-box'
                                     }} />
                                 <p style={{ margin: '6px 0 0', fontSize: 12, color: TEXT_SEC, opacity: 0.6 }}>
-                                    Pastikan nama akun instagram @username sudah benar dan aktif.
+                                    {tr('Pastikan nama akun instagram @username sudah benar dan aktif.', 'Make sure your Instagram @username is active and spelled correctly.')}
                                 </p>
                             </div>
                         </div>
 
                         {/* Payment Type Selection */}
                         <div style={{ background: 'rgba(255,255,255,0.7)', border: '1px solid rgba(98,33,40,0.1)', borderRadius: 20, padding: 20, marginBottom: 24 }}>
-                            <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: TEXT_SEC, marginBottom: 12 }}>METODE PEMBAYARAN</label>
+                            <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: TEXT_SEC, marginBottom: 12 }}>{tr('METODE PEMBAYARAN', 'PAYMENT METHOD')}</label>
 
                             <div style={{ display: 'grid', gap: 10 }}>
                                 {(['ONLINE_KEEPSLOT', 'ONLINE_QRIS'] as BookingType[]).map(type => {
                                     const isSel = state.bookingType === type
                                     const meta = BOOKING_TYPE_LABELS[type]
+                                    const label = lang === 'en'
+                                        ? (type === 'ONLINE_QRIS' ? 'Pay Now via Instant QRIS' : 'Keep Slot - 6 Hours (Pay at Studio)')
+                                        : meta.label
+                                    const desc = lang === 'en'
+                                        ? (type === 'ONLINE_QRIS' ? 'Pay instantly via QRIS — slot 100% locked immediately.' : 'Slot held for 6 hours. Pay Cash/QRIS at studio.')
+                                        : meta.desc
                                     return (
                                         <div key={type}
                                             onClick={() => setState(p => ({ ...p, bookingType: type }))}
@@ -1269,8 +1282,8 @@ export default function BookingFlow() {
                                             }}>
                                             <span style={{ fontSize: 24 }}>{meta.icon}</span>
                                             <div style={{ flex: 1 }}>
-                                                <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: TEXT }}>{meta.label}</p>
-                                                <p style={{ margin: '2px 0 0', fontSize: 11, color: TEXT_SEC, opacity: 0.65 }}>{meta.desc}</p>
+                                                <p style={{ margin: 0, fontSize: 14, fontWeight: 700, color: TEXT }}>{label}</p>
+                                                <p style={{ margin: '2px 0 0', fontSize: 11, color: TEXT_SEC, opacity: 0.65 }}>{desc}</p>
                                             </div>
                                             <input type="radio" checked={isSel} readOnly style={{ accentColor: MAROON, width: 18, height: 18 }} />
                                         </div>
@@ -1281,7 +1294,7 @@ export default function BookingFlow() {
 
                         {/* Order Summary */}
                         <div style={{ background: 'linear-gradient(135deg, rgba(98,33,40,0.08) 0%, rgba(98,33,40,0.03) 100%)', border: '1px solid rgba(98,33,40,0.15)', borderRadius: 20, padding: 20, marginBottom: 28 }}>
-                            <h3 style={{ margin: '0 0 12px', fontSize: 14, fontWeight: 700, color: TEXT }}>Ringkasan Pesanan</h3>
+                            <h3 style={{ margin: '0 0 12px', fontSize: 14, fontWeight: 700, color: TEXT }}>{tr('Ringkasan Pesanan', 'Order Summary')}</h3>
 
                             <div style={{ display: 'grid', gap: 8, fontSize: 13, color: TEXT_SEC }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -1289,7 +1302,7 @@ export default function BookingFlow() {
                                     <strong style={{ color: TEXT }}>{state.selectedRoom}</strong>
                                 </div>
                                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                                    <span>Paket Sesi</span>
+                                    <span>{tr('Paket Sesi', 'Package')}</span>
                                     <strong style={{ color: TEXT }}>{state.selectedPackage?.nama}</strong>
                                 </div>
                                 {state.selectedVariant && (
@@ -1299,12 +1312,12 @@ export default function BookingFlow() {
                                     </div>
                                 )}
                                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                                    <span>Jadwal Sesi</span>
+                                    <span>{tr('Jadwal Sesi', 'Schedule')}</span>
                                     <strong style={{ color: TEXT }}>{state.preferredDate} ({state.preferredTime})</strong>
                                 </div>
 
                                 <div style={{ borderTop: '1px solid rgba(98,33,40,0.15)', paddingTop: 10, marginTop: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                    <span style={{ fontWeight: 700, fontSize: 15, color: TEXT }}>Total Biaya</span>
+                                    <span style={{ fontWeight: 700, fontSize: 15, color: TEXT }}>{tr('Total Biaya', 'Total Price')}</span>
                                     <span style={{ fontWeight: 800, fontSize: 18, color: MAROON }}>{formatIDR(displayPrice)}</span>
                                 </div>
                             </div>
@@ -1318,7 +1331,7 @@ export default function BookingFlow() {
                                 border: 'none', cursor: 'pointer', boxShadow: '0 8px 24px rgba(98,33,40,0.25)',
                                 opacity: formValid && !loading ? 1 : 0.5
                             }}>
-                            {loading ? 'Membuat Pesanan...' : 'Konfirmasi Booking sekarang 📸'}
+                            {loading ? tr('Membuat Pesanan...', 'Creating Booking...') : tr('Konfirmasi Booking Sekarang 📸', 'Confirm Booking Now 📸')}
                         </button>
                     </section>
                 )}
@@ -1329,10 +1342,10 @@ export default function BookingFlow() {
                         <div style={{ marginBottom: 24 }}>
                             <span style={{ fontSize: 40 }}>🎉</span>
                             <h1 style={{ margin: '8px 0 4px', fontSize: 'clamp(1.8rem, 4vw, 2.4rem)', fontWeight: 700, fontFamily: SERIF, fontStyle: 'italic', color: TEXT }}>
-                                Booking Berhasil!
+                                {tr('Booking Berhasil!', 'Booking Confirmed!')}
                             </h1>
                             <p style={{ margin: 0, fontSize: 14, color: TEXT_SEC, opacity: 0.65 }}>
-                                Simpan tiket ini & tunjukkan kepada kasir saat sesi.
+                                {tr('Simpan tiket ini & tunjukkan kepada kasir saat sesi.', 'Save this ticket & show it to our crew at the studio.')}
                             </p>
                         </div>
 
@@ -1350,17 +1363,17 @@ export default function BookingFlow() {
 
                             <div style={{ display: 'grid', gap: 12, fontSize: 13, color: TEXT_SEC, marginBottom: 20 }}>
                                 <div>
-                                    <span style={{ fontSize: 11, opacity: 0.5, textTransform: 'uppercase', fontWeight: 700, display: 'block' }}>NAMA PEMESAN</span>
+                                    <span style={{ fontSize: 11, opacity: 0.5, textTransform: 'uppercase', fontWeight: 700, display: 'block' }}>{tr('NAMA PEMESAN', 'GUEST NAME')}</span>
                                     <strong style={{ fontSize: 15, color: TEXT }}>{state.customerName} ({state.instagramHandle})</strong>
                                 </div>
 
                                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                                     <div>
-                                        <span style={{ fontSize: 11, opacity: 0.5, textTransform: 'uppercase', fontWeight: 700, display: 'block' }}>STUDIO & PAKET</span>
+                                        <span style={{ fontSize: 11, opacity: 0.5, textTransform: 'uppercase', fontWeight: 700, display: 'block' }}>{tr('STUDIO & PAKET', 'STUDIO & PACKAGE')}</span>
                                         <strong style={{ color: TEXT }}>{state.selectedRoom} — {state.selectedPackage?.nama}</strong>
                                     </div>
                                     <div>
-                                        <span style={{ fontSize: 11, opacity: 0.5, textTransform: 'uppercase', fontWeight: 700, display: 'block' }}>TANGGAL & JAM</span>
+                                        <span style={{ fontSize: 11, opacity: 0.5, textTransform: 'uppercase', fontWeight: 700, display: 'block' }}>{tr('TANGGAL & JAM', 'DATE & TIME')}</span>
                                         <strong style={{ color: MAROON }}>{state.preferredDate} ({state.preferredTime})</strong>
                                     </div>
                                 </div>
@@ -1369,7 +1382,7 @@ export default function BookingFlow() {
                             {/* QRIS Dynamic Display if QRIS booking */}
                             {state.bookingType === 'ONLINE_QRIS' && displayPrice > 0 && (
                                 <div style={{ background: 'rgba(98,33,40,0.04)', border: '1px solid rgba(98,33,40,0.12)', borderRadius: 16, padding: 16, textAlign: 'center', marginBottom: 20 }}>
-                                    <p style={{ margin: '0 0 10px', fontSize: 12, fontWeight: 700, color: MAROON }}>SCAN QRIS UNTUK PEMBAYARAN ({formatIDR(displayPrice)})</p>
+                                    <p style={{ margin: '0 0 10px', fontSize: 12, fontWeight: 700, color: MAROON }}>{tr('SCAN QRIS UNTUK PEMBAYARAN', 'SCAN QRIS TO PAY')} ({formatIDR(displayPrice)})</p>
                                     <div style={{ background: '#fff', padding: 12, borderRadius: 12, display: 'inline-block', border: '1px solid rgba(0,0,0,0.1)' }}>
                                         <QRCode value={generateDynamicQRIS(displayPrice)} size={160} />
                                     </div>
@@ -1378,7 +1391,7 @@ export default function BookingFlow() {
 
                             {/* QR Code Ticket */}
                             <div style={{ borderTop: '1px dashed rgba(98,33,40,0.2)', paddingTop: 20, textAlign: 'center' }}>
-                                <p style={{ margin: '0 0 10px', fontSize: 11, color: TEXT_SEC, opacity: 0.6 }}>Scan QR Code ini saat tiba di studio untuk Check-in</p>
+                                <p style={{ margin: '0 0 10px', fontSize: 11, color: TEXT_SEC, opacity: 0.6 }}>{tr('Scan QR Code ini saat tiba di studio untuk Check-in', 'Scan this QR Code at the studio to Check In')}</p>
                                 <div style={{ background: '#fff', padding: 10, borderRadius: 12, display: 'inline-block', border: '1px solid rgba(0,0,0,0.08)' }}>
                                     <QRCode value={`https://meraselfstudio.com/checkin?sid=${encodeURIComponent(state.sessionId || '')}`} size={120} />
                                 </div>
@@ -1400,7 +1413,7 @@ export default function BookingFlow() {
                                         fontWeight: 800, fontSize: 14, padding: '12px 20px', borderRadius: 999,
                                     }}
                                 >
-                                    🎫 Buka Halaman Tiket & Status Live
+                                    {tr('🎫 Buka Halaman Tiket & Status Live', '🎫 Open Live Ticket & Status')}
                                 </Link>
                             )}
 
@@ -1412,14 +1425,14 @@ export default function BookingFlow() {
                                     setTicketLinkCopied(true)
                                     setTimeout(() => setTicketLinkCopied(false), 3000)
                                 }).catch(() => {
-                                    alert(`Salin link tiket: ${url}`)
+                                    alert(`${tr('Salin link tiket', 'Copy ticket link')}: ${url}`)
                                 })
                             }} style={{
                                 width: '100%', background: 'rgba(255,255,255,0.85)', color: MAROON,
                                 fontWeight: 800, fontSize: 14, padding: '12px 20px', borderRadius: 999,
                                 border: '1px solid rgba(98,33,40,0.25)', cursor: 'pointer'
                             }}>
-                                {ticketLinkCopied ? '✓ Link Tiket Tersalin!' : '📋 Salin Link Tiket'}
+                                {ticketLinkCopied ? tr('✓ Link Tiket Tersalin!', '✓ Ticket Link Copied!') : tr('📋 Salin Link Tiket', '📋 Copy Ticket Link')}
                             </button>
 
                             <button onClick={() => {
@@ -1431,7 +1444,7 @@ export default function BookingFlow() {
                                 fontWeight: 700, fontSize: 14, padding: '12px 20px', borderRadius: 999,
                                 border: '1px solid rgba(98,33,40,0.2)', cursor: 'pointer'
                             }}>
-                                🗓 Reschedule Jadwal
+                                {tr('🗓 Reschedule Jadwal', '🗓 Reschedule Session')}
                             </button>
 
                             <button onClick={() => {
@@ -1443,14 +1456,14 @@ export default function BookingFlow() {
                                 fontWeight: 800, fontSize: 14, padding: '12px 20px', borderRadius: 999,
                                 border: '1px solid rgba(98,33,40,0.2)', cursor: 'pointer', marginTop: 4
                             }}>
-                                ➕ Buat Booking Sesi Baru
+                                {tr('➕ Buat Booking Sesi Baru', '➕ Book Another Session')}
                             </button>
 
                             <a href={`https://ig.me/m/${INSTAGRAM_DM_TARGET}`} target="_blank" rel="noopener noreferrer" style={{
                                 display: 'block', textDecoration: 'none', background: 'transparent',
                                 color: MAROON, fontWeight: 700, fontSize: 13, padding: '10px 20px'
                             }}>
-                                Ubah Pesanan via Instagram DM →
+                                {tr('Ubah Pesanan via Instagram DM →', 'Modify Booking via Instagram DM →')}
                             </a>
                         </div>
 
@@ -1458,11 +1471,11 @@ export default function BookingFlow() {
                         {showReschedule && (
                             <div style={{ position: 'fixed', inset: 0, zIndex: 200, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
                                 <div style={{ background: BG, borderRadius: 24, padding: 24, maxWidth: 440, width: '100%', textAlign: 'left', border: '1px solid rgba(98,33,40,0.2)' }}>
-                                    <h3 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 700, color: TEXT, fontFamily: SERIF }}>Reschedule Jadwal Sesi</h3>
-                                    <p style={{ margin: '0 0 16px', fontSize: 12, color: TEXT_SEC, opacity: 0.6 }}>Pilih tanggal & slot waktu baru untuk sesi fotomu.</p>
+                                    <h3 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 700, color: TEXT, fontFamily: SERIF }}>{tr('Reschedule Jadwal Sesi', 'Reschedule Session')}</h3>
+                                    <p style={{ margin: '0 0 16px', fontSize: 12, color: TEXT_SEC, opacity: 0.6 }}>{tr('Pilih tanggal & slot waktu baru untuk sesi fotomu.', 'Pick a new date & time slot for your photo session.')}</p>
 
                                     <div style={{ marginBottom: 14 }}>
-                                        <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: TEXT_SEC, marginBottom: 6 }}>TANGGAL BARU</label>
+                                        <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: TEXT_SEC, marginBottom: 6 }}>{tr('TANGGAL BARU', 'NEW DATE')}</label>
                                         <input type="date" min={todayISO()} value={rescDate} onChange={e => { setRescDate(e.target.value); setRescTime('') }}
                                             style={{ width: '100%', padding: 10, borderRadius: 10, border: '1px solid rgba(98,33,40,0.2)', background: '#fff', fontSize: 13 }} />
                                     </div>
@@ -1470,11 +1483,11 @@ export default function BookingFlow() {
                                     {rescDate && (
                                         <div style={{ marginBottom: 20 }}>
                                             <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: TEXT_SEC, marginBottom: 6 }}>
-                                                JAM BARU {rescSlotsLoading && <span style={{ fontWeight: 400, opacity: 0.7 }}>(Memeriksa slot...)</span>}
+                                                {tr('JAM BARU', 'NEW TIME')} {rescSlotsLoading && <span style={{ fontWeight: 400, opacity: 0.7 }}>{tr('(Memeriksa slot...)', '(Checking slots...)')}</span>}
                                             </label>
                                             {rescAvailableSlots.length === 0 && !rescSlotsLoading ? (
                                                 <p style={{ fontSize: 12, color: '#c62828', margin: '6px 0', fontWeight: 600 }}>
-                                                    Tidak ada slot tersedia pada tanggal ini. Silakan pilih tanggal lain.
+                                                    {tr('Tidak ada slot tersedia pada tanggal ini. Silakan pilih tanggal lain.', 'No slots available on this date. Please choose another date.')}
                                                 </p>
                                             ) : (
                                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
@@ -1495,10 +1508,10 @@ export default function BookingFlow() {
 
                                     <div style={{ display: 'flex', gap: 10 }}>
                                         <button onClick={() => setShowReschedule(false)} style={{ flex: 1, padding: 12, borderRadius: 999, border: '1px solid rgba(0,0,0,0.15)', background: '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
-                                            Batal
+                                            {tr('Batal', 'Cancel')}
                                         </button>
                                         <button onClick={handleReschedule} disabled={!rescDate || !rescTime || rescLoading || !rescAvailableSlots.includes(rescTime)} style={{ flex: 1, padding: 12, borderRadius: 999, border: 'none', background: MAROON, color: '#fff', fontWeight: 800, fontSize: 13, cursor: 'pointer', opacity: rescDate && rescTime && !rescLoading && rescAvailableSlots.includes(rescTime) ? 1 : 0.5 }}>
-                                            {rescLoading ? 'Menyimpan...' : 'Simpan Perubahan'}
+                                            {rescLoading ? tr('Menyimpan...', 'Saving...') : tr('Simpan Perubahan', 'Save Changes')}
                                         </button>
                                     </div>
                                 </div>
