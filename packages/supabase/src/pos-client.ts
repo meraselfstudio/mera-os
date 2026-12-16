@@ -19,7 +19,7 @@ function getEnv(nextVar: string, viteVar: string): string {
 //     untuk mengizinkan operasi DELETE dan akses tabel sensitif
 //     (transactions, attendance, crew, expenses)
 //
-// ⚠️  JANGAN gunakan klien ini di customer-portal atau kiosk.
+// ⚠️  JANGAN gunakan klien ini di customer-portal.
 //     Gunakan `@mera/supabase/client` (anon biasa) untuk portal.
 
 let _posClient: ReturnType<typeof createSupabaseClient<Database>> | null = null
@@ -27,9 +27,9 @@ let _posClient: ReturnType<typeof createSupabaseClient<Database>> | null = null
 export function createPOSClient() {
     if (_posClient) return _posClient
 
-    const url = getEnv('NEXT_PUBLIC_SUPABASE_URL', 'VITE_SUPABASE_URL')
-    const key = getEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'VITE_SUPABASE_ANON_KEY')
-    const posSecret = getEnv('', 'VITE_POS_SECRET') || '9514fefb4ba4f05cc81ab45311adf1226ff64fac309c5636c352b74e89b2d8f0'
+    const url = getEnv('NEXT_PUBLIC_SUPABASE_URL', 'VITE_SUPABASE_URL').trim()
+    const key = getEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'VITE_SUPABASE_ANON_KEY').trim()
+    const posSecret = getEnv('', 'VITE_POS_SECRET').trim()
 
     if (!url || !key) {
         console.warn(

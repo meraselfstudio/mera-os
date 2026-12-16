@@ -3,12 +3,13 @@ import { NextRequest, NextResponse } from 'next/server'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
-const APPS_SCRIPT_URL = process.env.NEXT_PUBLIC_APPS_SCRIPT_URL || process.env.APPS_SCRIPT_URL || 'https://script.google.com/macros/s/AKfycbxpcgJGMxndIIoaqJ9knxJroTyhgYVxKoJlCTPVQ4QMtpnqNNFjKyuoE8PCvo_Zqr4/exec'
+const APPS_SCRIPT_URL = process.env.APPS_SCRIPT_URL || process.env.NEXT_PUBLIC_APPS_SCRIPT_URL || ''
+const PHONEBOOTH_FOLDER_ID = process.env.PHONEBOOTH_DRIVE_FOLDER_ID || '1IAamhoERgEodQUJg1OOLGZIfwk-Z1TC6'
 const MAX_PAYLOAD_SIZE = 10 * 1024 * 1024 // 10MB
 
 export async function POST(req: NextRequest) {
     if (!APPS_SCRIPT_URL) {
-        return NextResponse.json({ ok: false, error: 'URL not configured' }, { status: 500 })
+        return NextResponse.json({ ok: false, error: 'Upload endpoint not configured' }, { status: 500 })
     }
 
     // 1. Content-Type Validation
@@ -19,10 +20,8 @@ export async function POST(req: NextRequest) {
 
     // 2. Payload Size Validation
     const rawBody = await req.text()
-    // Approximate byte length (Node.js Buffer is available in edge/server runtimes generally, but let's use string length as a fast proxy)
-    // 1 char roughly 1 byte for base64, plus some overhead
     if (rawBody.length > MAX_PAYLOAD_SIZE) {
-        return NextResponse.json({ error: 'Payload too large. Maximum size is 5MB' }, { status: 413 })
+        return NextResponse.json({ error: 'Payload too large. Maximum size is 10MB' }, { status: 413 })
     }
 
     let body
@@ -40,21 +39,46 @@ export async function POST(req: NextRequest) {
     if (mimeType !== 'image/png' && mimeType !== 'image/jpeg') {
         return NextResponse.json({ error: 'Invalid file type. Only PNG and JPEG are allowed' }, { status: 400 })
     }
+    const safeFileName = typeof fileName === 'string'
+        ? fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120)
+        : `mera-phonebooth-${Date.now()}.png`
 
-    const payload = JSON.stringify({ fileName, mimeType, data, folderId: '1IAamhoERgEodQUJg1OOLGZIfwk-Z1TC6', promoConsent })
-
-    const appsScriptUrl = APPS_SCRIPT_URL || 'https://script.google.com/macros/s/AKfycbxpcgJGMxndIIoaqJ9knxJroTyhgYVxKoJlCTPVQ4QMtpnqNNFjKyuoE8PCvo_Zqr4/exec'
-
-    const res = await fetch(appsScriptUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-        body: payload,
-        redirect: 'follow',
+    const payload = JSON.stringify({
+        fileName: safeFileName,
+        mimeType,
+        data,
+        folderId: PHONEBOOTH_FOLDER_ID,
+        promoConsent: Boolean(promoConsent),
     })
 
-    const text = await res.text()
-    return new Response(text, {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-    })
+    try {
+        const res = await fetch(APPS_SCRIPT_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+            body: payload,
+            redirect: 'follow',
+        })
+
+        const text = await res.text()
+        if (!res.ok) {
+            return NextResponse.json(
+                { ok: false, error: `Upstream upload failed (HTTP ${res.status})` },
+                { status: 502 },
+            )
+        }
+
+        // Verify response is valid JSON before forwarding
+        try {
+            const parsed = JSON.parse(text)
+            return NextResponse.json(parsed, { status: 200 })
+        } catch {
+            return NextResponse.json(
+                { ok: false, error: 'Upstream returned non-JSON response' },
+                { status: 502 },
+            )
+        }
+    } catch (err) {
+        console.error('[upload-strip] Upstream fetch failed:', err)
+        return NextResponse.json({ ok: false, error: 'Upload proxy failed' }, { status: 502 })
+    }
 }
