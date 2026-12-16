@@ -13,15 +13,17 @@
         "@mera/supabase": "workspace:*",
         "@mera/ui": "workspace:*",
         "@supabase/supabase-js": "^2.47.10",
+        "clsx": "^2.1.1",
+        "date-fns": "^3.6.0",
         "html2canvas": "^1.4.1",
+        "jsqr": "^1.4.0",
         "lucide-react": "^0.577.0",
         "react": "^19.0.0",
         "react-dom": "^19.0.0",
+        "react-qr-code": "^2.0.18",
         "react-router-dom": "^6.28.0",
-        "zustand": "^4.5.5",
-        "date-fns": "^3.6.0",
-        "clsx": "^2.1.1",
-        "tailwind-merge": "^2.5.4"
+        "tailwind-merge": "^2.5.4",
+        "zustand": "^4.5.5"
     },
     "devDependencies": {
         "@mera/config": "workspace:*",

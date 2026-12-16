@@ -28,8 +28,9 @@ export default function LandingPage({ photos, fontClassName }: LandingPageProps)
     return (
         <main className={`${styles.landing} ${fontClassName}`}>
             {/* Nav */}
-            <nav style={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 50, backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)', background: 'hsla(33, 24%, 93%, 0.85)', borderBottom: '1px solid rgba(98, 33, 40, 0.08)', padding: '12px 20px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <div style={{ display: 'flex', gap: 24, alignItems: 'center' }}>
+            <nav style={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 50, backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)', background: 'hsla(33, 24%, 93%, 0.85)', borderBottom: '1px solid rgba(98, 33, 40, 0.08)', padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <div style={{ display: 'flex', gap: 18, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
+                    <Link href="/member" style={{ fontSize: 12.5, color: '#622128', textDecoration: 'none', fontWeight: 800, background: 'rgba(98, 33, 40, 0.1)', padding: '4px 11px', borderRadius: 999 }}>Member</Link>
                     <Link href="/photobooth" style={{ fontSize: 13, color: '#4a3438', textDecoration: 'none', fontWeight: 600, opacity: 0.7 }}>PhoneBooth</Link>
                     <Link href="/pricelist" style={{ fontSize: 13, color: '#4a3438', textDecoration: 'none', fontWeight: 600, opacity: 0.7 }}>Pricelist</Link>
                     <Link href="/cara-booking" style={{ fontSize: 13, color: '#4a3438', textDecoration: 'none', fontWeight: 600, opacity: 0.7 }}>How to Book?</Link>
@@ -112,6 +113,169 @@ export default function LandingPage({ photos, fontClassName }: LandingPageProps)
                     </div>
 
                     <Link href="/photobooth" className={styles.photoboothCta}>📸 Free Photostrip! →</Link>
+                </section>
+
+                {/* Méra Member Card section */}
+                <section
+                    style={{
+                        width: '100%',
+                        maxWidth: 520,
+                        margin: '32px auto 12px',
+                        padding: '0 16px',
+                        boxSizing: 'border-box',
+                        textAlign: 'center',
+                    }}
+                >
+
+                    <h2 className={styles.title} style={{ margin: '0 0 8px' }}>
+                        Méra Member Card
+                    </h2>
+                    <p style={{ margin: '0 auto 18px', fontSize: 13, color: '#4a3438', opacity: 0.85, maxWidth: 360, lineHeight: 1.5 }}>
+                        SNAP more, SIP more and SAVE more.
+                    </p>
+
+                    {/* Bento Benefits Showcase */}
+                    <div
+                        style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 10,
+                            maxWidth: 440,
+                            margin: '0 auto 18px',
+                            textAlign: 'left',
+                        }}
+                    >
+                        {/* 1. STUDIO TREATS (Featured Maroon Card) */}
+                        <div
+                            style={{
+                                borderRadius: 20,
+                                padding: '16px 18px',
+                                background: 'linear-gradient(135deg, #52181E 0%, #622128 55%, #3A1A14 100%)',
+                                color: '#FAF7F4',
+                                boxShadow: '0 12px 28px rgba(98, 33, 40, 0.22)',
+                                position: 'relative',
+                                overflow: 'hidden',
+                            }}
+                        >
+                            <div style={{ position: 'absolute', top: -35, right: -35, width: 110, height: 110, borderRadius: '50%', background: 'radial-gradient(circle, rgba(245,208,138,0.22) 0%, transparent 70%)', pointerEvents: 'none' }} />
+                            <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: '0.12em', color: '#F5D08A', textTransform: 'uppercase', position: 'relative' }}>
+                            </div>
+                            <div style={{ fontSize: 16, fontWeight: 800, marginTop: 6, lineHeight: 1.2, letterSpacing: '0.01em', position: 'relative' }}>
+                                STUDIO TREATS
+                            </div>
+                            <div style={{ fontSize: 12, color: 'rgba(250,247,244,0.88)', marginTop: 5, lineHeight: 1.5, position: 'relative' }}>
+                                Get Free +5 Minutes Extra Time for Photo Session and Free 1 Print — plus a Free Birthday Session special on Your Birthday!
+                            </div>
+                        </div>
+
+                        {/* 2. MÉRA HAUSE 10% DISCOUNT (Featured Maroon Card) */}
+                        <div
+                            style={{
+                                borderRadius: 20,
+                                padding: '16px 18px',
+                                background: 'linear-gradient(135deg, #52181E 0%, #622128 55%, #3A1A14 100%)',
+                                color: '#FAF7F4',
+                                boxShadow: '0 12px 28px rgba(98, 33, 40, 0.22)',
+                                position: 'relative',
+                                overflow: 'hidden',
+                            }}
+                        >
+                            <div style={{ position: 'absolute', top: -35, right: -35, width: 110, height: 110, borderRadius: '50%', background: 'radial-gradient(circle, rgba(245,208,138,0.22) 0%, transparent 70%)', pointerEvents: 'none' }} />
+                            <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: '0.12em', color: '#F5D08A', textTransform: 'uppercase', position: 'relative' }}>
+                            </div>
+                            <div style={{ fontSize: 16, fontWeight: 800, marginTop: 6, lineHeight: 1.2, letterSpacing: '0.01em', position: 'relative' }}>
+                                MÉRA HAUSE 10% DISCOUNT
+                            </div>
+                            <div style={{ fontSize: 12, color: 'rgba(250,247,244,0.88)', marginTop: 5, lineHeight: 1.5, position: 'relative' }}>
+                                Get 10% Discount for your daily coffee — every day at Méra Hause!
+                            </div>
+                        </div>
+
+                        {/* 3 & 4. 2-Column Benefit Cards */}
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                            <div
+                                style={{
+                                    borderRadius: 18,
+                                    padding: '14px 14px',
+                                    background: '#FFFFFF',
+                                    border: '1px solid rgba(98, 33, 40, 0.12)',
+                                    boxShadow: '0 4px 14px rgba(44, 24, 16, 0.05)',
+                                }}
+                            >
+                                <div style={{ fontSize: 20, marginBottom: 6 }}>✨</div>
+                                <div style={{ fontSize: 12.5, fontWeight: 800, color: '#622128', lineHeight: 1.25, letterSpacing: '0.02em' }}>
+                                    FREE AVATAR PHOTO SESSION
+                                </div>
+                                <div style={{ fontSize: 11, color: '#4a3438', opacity: 0.8, marginTop: 5, lineHeight: 1.45 }}>
+                                    Get a Free 5 Minutes of Avatar Photo Session for your Member Card.
+                                </div>
+                            </div>
+
+                            <div
+                                style={{
+                                    borderRadius: 18,
+                                    padding: '14px 14px',
+                                    background: '#FFFFFF',
+                                    border: '1px solid rgba(180, 83, 9, 0.22)',
+                                    boxShadow: '0 4px 14px rgba(44, 24, 16, 0.05)',
+                                }}
+                            >
+                                <div style={{ fontSize: 20, marginBottom: 6 }}>🎁</div>
+                                <div style={{ fontSize: 12.5, fontWeight: 800, color: '#622128', lineHeight: 1.25, letterSpacing: '0.02em' }}>
+                                    COLLECT STAMPS, GET THE PRIZE!
+                                </div>
+                                <div style={{ fontSize: 11, color: '#4a3438', opacity: 0.8, marginTop: 5, lineHeight: 1.45 }}>
+                                    Redeem stamps for Free Drinks, Free Photo Sessions, Merch &amp; VIP!
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Compact Price Strip */}
+                        <div
+                            style={{
+                                borderRadius: 14,
+                                padding: '10px 14px',
+                                background: 'rgba(98, 33, 40, 0.06)',
+                                border: '1px dashed rgba(98, 33, 40, 0.24)',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                flexWrap: 'wrap',
+                                gap: 6,
+                                fontSize: 12,
+                                color: '#2C1810',
+                            }}
+                        >
+                            <span>
+                                Join for <strong style={{ color: '#622128' }}>Rp 50.000</strong> / 90 days
+                            </span>
+                            <span style={{ fontSize: 11, color: '#622128', fontWeight: 700 }}>
+                                Renew from Rp 30.000
+                            </span>
+                        </div>
+                    </div>
+
+                    {/* Member CTAs */}
+                    <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
+                        <Link
+                            href="/member#daftar-member"
+                            style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                padding: '12px 24px',
+                                borderRadius: 26,
+                                background: '#622128',
+                                color: '#FFFFFF',
+                                fontWeight: 700,
+                                fontSize: 14,
+                                textDecoration: 'none',
+                                boxShadow: '0 6px 18px rgba(98, 33, 40, 0.24)',
+                            }}
+                        >
+                            Join Member →
+                        </Link>
+                    </div>
                 </section>
 
                 {/* Location section */}
