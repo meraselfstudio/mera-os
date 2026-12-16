@@ -2,7 +2,7 @@
 export { createClient, supabase } from './client'
 
 // POS-only client with x-mera-pos-key header for RLS authorization
-// ⚠️  Use ONLY in pos-dashboard — not in customer-portal or kiosk
+// ⚠️  Use ONLY in pos-dashboard — not in customer-portal
 export { createPOSClient } from './pos-client'
 
 // Re-export all types from the canonical database.types file
@@ -29,6 +29,18 @@ export type {
     // Booking price calculation
     BookingAddons,
     BookingLineItem,
+    // Méra Member Card
+    MpcMember,
+    MpcMemberStatus,
+    MpcMembershipTierType,
+    MpcCardDesign,
+    MpcRedemption,
+    MpcBenefitType,
+    MpcStampClaim,
+    MpcStampClaimWithMember,
+    MpcDayType,
+    MpcOcrStatus,
+    MpcApprovalStatus,
 } from './types/database.types'
 
 // Tiered pricing calculator (pure util)
@@ -36,3 +48,40 @@ export { hitungHargaBertingkat } from './types/database.types'
 
 // Canonical booking line-item calculator — use this in BOTH customer portal and POS
 export { calcBookingLineItems } from './types/database.types'
+
+// Méra Member Card business rules & helpers
+export {
+    MPC_PRICE_NEW,
+    MPC_PRICE_RENEWAL,
+    MPC_PRICE_EARLY_RENEWAL,
+    MPC_DURATION_DAYS,
+    MPC_HAUSE_STAMP_TARGET,
+    MPC_STUDIO_STAMP_TARGET,
+    MPC_HAUSE_MIN_WEEKDAY_SPEND,
+    MPC_IG_DM_URL,
+    MERA_MEMBER_STORAGE_BUCKET,
+    MERA_CREW_LOCATIONS,
+    getWibNowShifted,
+    getWibTodayString,
+    getWibDayOfWeek,
+    getHauseDayType,
+    getDailyBenefitDayType,
+    getStudioStampDayType,
+    calculateHauseStamps,
+    calculateStudioStamps,
+    getMemberInitials,
+    getMemberInitialsGradient,
+    normalizeInstagramHandle,
+    generateMemberCode,
+    getDaysRemaining,
+    getEffectiveMemberStatus,
+    isExpiringSoon,
+    getRenewalPrice,
+    isBirthdayTreatEligible,
+    formatMpcDateId,
+    formatMpcDateSlash,
+    MPC_BENEFIT_LABELS,
+    buildRegistrationDmTemplate,
+    buildActivationDmTemplate,
+    buildRenewalReminderDmTemplate,
+} from './mpc'

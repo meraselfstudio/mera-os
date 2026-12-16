@@ -1,41 +1,55 @@
 /* ============================================================
-   Méra OS — POS Dashboard Global Styles
-   Apple HIG: #F5F5F7 bg, white cards, thin shadows, Inter
+   Méra OS — POS Dashboard Global Styles (v3 Dual-Theme Studio)
+   Warm Espresso Dark Mode + Apple Minimalist Warm Light Mode
+   Modern Left Sidebar + Floating Top Bar + Mobile Bottom Dock
    ============================================================ */
 
-/* Design tokens from @mera/ui */
-:root {
-    /* Colors (Dark Mode) */
-    --mera-bg: #000000;
-    --mera-surface: #151517;
-    --mera-surface-raised: #1F1F21;
-    --mera-border: rgba(255, 255, 255, 0.08);
-    --mera-border-strong: rgba(255, 255, 255, 0.15);
+:root,
+[data-theme='dark'] {
+    color-scheme: dark;
 
-    --mera-text-primary: rgba(255, 255, 255, 0.95);
-    --mera-text-secondary: rgba(235, 235, 245, 0.6);
-    --mera-text-tertiary: rgba(235, 235, 245, 0.3);
-    --mera-text-inverse: #000000;
+    /* Canvas & Surfaces (Warm Espresso Charcoal — not flat #000) */
+    --mera-bg: #110F10;
+    --mera-bg-glow-1: rgba(122, 35, 45, 0.22);
+    --mera-bg-glow-2: rgba(212, 155, 69, 0.09);
+    --mera-sidebar-bg: rgba(23, 19, 20, 0.88);
+    --mera-topbar-bg: rgba(26, 22, 23, 0.78);
+    --mera-surface: #1A1617;
+    --mera-surface-raised: #241F21;
+    --mera-surface-hover: #2C2628;
+    --mera-border: rgba(255, 245, 238, 0.09);
+    --mera-border-strong: rgba(255, 245, 238, 0.17);
 
-    --mera-accent: #622128;
-    --mera-accent-hover: #4e1a20;
-    --mera-accent-light: rgba(98, 33, 40, 0.15);
-    --mera-maroon: #622128;
-    --mera-maroon-soft: rgba(98, 33, 40, 0.25);
+    /* Typography */
+    --mera-text-primary: #FAF7F4;
+    --mera-text-secondary: rgba(250, 247, 244, 0.64);
+    --mera-text-tertiary: rgba(250, 247, 244, 0.36);
+    --mera-text-inverse: #141011;
 
-    --mera-success: #A8C5A0;
-    --mera-success-bg: rgba(168, 197, 160, 0.15);
-    --mera-warning: #E0B88A;
-    --mera-warning-bg: rgba(224, 184, 138, 0.15);
-    --mera-error: #C89696;
-    --mera-error-bg: rgba(200, 150, 150, 0.15);
-    --mera-info: #9BB8D0;
-    --mera-info-bg: rgba(155, 184, 208, 0.15);
+    /* Brand Accents */
+    --mera-accent: #7A232D;
+    --mera-accent-bright: #A83442;
+    --mera-accent-hover: #621B23;
+    --mera-accent-light: rgba(122, 35, 45, 0.22);
+    --mera-maroon: #7A232D;
+    --mera-maroon-soft: rgba(122, 35, 45, 0.28);
+    --mera-gold: #F5D08A;
 
-    --mera-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3), 0 1px 2px rgba(0, 0, 0, 0.2);
-    --mera-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4), 0 1px 4px rgba(0, 0, 0, 0.3);
-    --mera-shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.4);
-    --mera-shadow-xl: 0 20px 40px rgba(0, 0, 0, 0.6), 0 4px 12px rgba(0, 0, 0, 0.4);
+    /* Semantic */
+    --mera-success: #6EE7B7;
+    --mera-success-bg: rgba(16, 185, 129, 0.16);
+    --mera-warning: #FDE68A;
+    --mera-warning-bg: rgba(245, 158, 11, 0.16);
+    --mera-error: #FCA5A5;
+    --mera-error-bg: rgba(239, 68, 68, 0.16);
+    --mera-info: #93C5FD;
+    --mera-info-bg: rgba(59, 130, 246, 0.16);
+
+    /* Shadows */
+    --mera-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.28);
+    --mera-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.38);
+    --mera-shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.48);
+    --mera-shadow-xl: 0 24px 56px rgba(0, 0, 0, 0.6);
 
     --mera-radius-sm: 8px;
     --mera-radius-md: 12px;
@@ -44,8 +58,55 @@
     --mera-radius-full: 9999px;
 
     --mera-font: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Helvetica Neue', sans-serif;
-    --mera-ease: cubic-bezier(0.25, 0.46, 0.45, 0.94);
-    --mera-duration: 200ms;
+    --mera-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --mera-duration: 220ms;
+}
+
+[data-theme='light'] {
+    color-scheme: light;
+
+    /* Canvas & Surfaces (Apple Minimalist Warm Alabaster) */
+    --mera-bg: #F4EFE9;
+    --mera-bg-glow-1: rgba(98, 33, 40, 0.08);
+    --mera-bg-glow-2: rgba(212, 155, 69, 0.09);
+    --mera-sidebar-bg: rgba(255, 253, 250, 0.9);
+    --mera-topbar-bg: rgba(255, 253, 250, 0.85);
+    --mera-surface: #FFFFFF;
+    --mera-surface-raised: #F7F3EE;
+    --mera-surface-hover: #EFE8E0;
+    --mera-border: rgba(44, 24, 16, 0.1);
+    --mera-border-strong: rgba(44, 24, 16, 0.18);
+
+    /* Typography */
+    --mera-text-primary: #1F1816;
+    --mera-text-secondary: #685B56;
+    --mera-text-tertiary: #9C8E88;
+    --mera-text-inverse: #FFFFFF;
+
+    /* Brand Accents */
+    --mera-accent: #622128;
+    --mera-accent-bright: #7E2B34;
+    --mera-accent-hover: #4D191F;
+    --mera-accent-light: rgba(98, 33, 40, 0.1);
+    --mera-maroon: #622128;
+    --mera-maroon-soft: rgba(98, 33, 40, 0.14);
+    --mera-gold: #B07724;
+
+    /* Semantic */
+    --mera-success: #047857;
+    --mera-success-bg: rgba(16, 185, 129, 0.12);
+    --mera-warning: #B45309;
+    --mera-warning-bg: rgba(245, 158, 11, 0.14);
+    --mera-error: #B91C1C;
+    --mera-error-bg: rgba(239, 68, 68, 0.12);
+    --mera-info: #1D4ED8;
+    --mera-info-bg: rgba(59, 130, 246, 0.12);
+
+    /* Shadows */
+    --mera-shadow-sm: 0 2px 10px rgba(44, 24, 16, 0.05);
+    --mera-shadow-md: 0 8px 24px rgba(44, 24, 16, 0.08);
+    --mera-shadow-lg: 0 16px 40px rgba(44, 24, 16, 0.12);
+    --mera-shadow-xl: 0 24px 56px rgba(44, 24, 16, 0.16);
 }
 
 *,
@@ -62,10 +123,7 @@ body,
     height: 100%;
 }
 
-html {
-    overflow: hidden;
-}
-
+html,
 body {
     overflow: hidden;
 }
@@ -82,6 +140,7 @@ body {
     background: var(--mera-bg);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    transition: background-color 0.28s ease, color 0.28s ease;
 }
 
 button {
@@ -96,8 +155,8 @@ a {
 
 /* Scrollbar */
 ::-webkit-scrollbar {
-    width: 5px;
-    height: 5px;
+    width: 6px;
+    height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -106,7 +165,204 @@ a {
 
 ::-webkit-scrollbar-thumb {
     background: var(--mera-border-strong);
-    border-radius: 3px;
+    border-radius: 999px;
+}
+
+/* ── Modern Studio App Shell (Left Sidebar + Floating Top Bar) ── */
+.pos-app-shell {
+    position: relative;
+    display: flex;
+    height: 100vh;
+    width: 100vw;
+    overflow: hidden;
+    background: var(--mera-bg);
+    color: var(--mera-text-primary);
+    transition: background-color 0.28s ease, color 0.28s ease;
+}
+
+.pos-app-shell::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background:
+        radial-gradient(46rem 32rem at 0% 0%, var(--mera-bg-glow-1), transparent 65%),
+        radial-gradient(42rem 28rem at 100% 100%, var(--mera-bg-glow-2), transparent 65%);
+    z-index: 0;
+}
+
+.pos-sidebar {
+    position: relative;
+    z-index: 20;
+    width: 236px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 20px 14px 16px;
+    background: var(--mera-sidebar-bg);
+    border-right: 1px solid var(--mera-border);
+    backdrop-filter: saturate(160%) blur(20px);
+    -webkit-backdrop-filter: saturate(160%) blur(20px);
+    transition: background-color 0.28s ease, border-color 0.28s ease;
+}
+
+.pos-sidebar-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 20px;
+}
+
+.pos-sidebar-btn {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 13px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--mera-text-secondary);
+    font-size: 13px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    text-align: left;
+    transition: all 0.2s var(--mera-ease);
+}
+
+.pos-sidebar-btn:hover {
+    background: var(--mera-surface-hover);
+    color: var(--mera-text-primary);
+    transform: translateX(2px);
+}
+
+.pos-sidebar-btn.is-active {
+    background: linear-gradient(135deg, var(--mera-accent) 0%, var(--mera-accent-bright) 100%);
+    color: #FFFFFF;
+    box-shadow: 0 8px 20px rgba(98, 33, 40, 0.28);
+    transform: none;
+}
+
+.pos-workspace {
+    position: relative;
+    z-index: 10;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.pos-topbar {
+    flex-shrink: 0;
+    margin: 14px 20px 0;
+    padding: 11px 18px;
+    border-radius: 18px;
+    background: var(--mera-topbar-bg);
+    border: 1px solid var(--mera-border);
+    box-shadow: var(--mera-shadow-sm);
+    backdrop-filter: saturate(160%) blur(20px);
+    -webkit-backdrop-filter: saturate(160%) blur(20px);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    transition: background-color 0.28s ease, border-color 0.28s ease;
+}
+
+.pos-theme-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--mera-border);
+    background: var(--mera-surface-raised);
+    color: var(--mera-text-primary);
+    font-size: 12px;
+    font-weight: 600;
+    transition: all 0.2s var(--mera-ease);
+}
+
+.pos-theme-btn:hover {
+    border-color: var(--mera-border-strong);
+    background: var(--mera-surface-hover);
+    transform: translateY(-1px);
+}
+
+.pos-main {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 16px 20px 24px;
+}
+
+/* Mobile Floating Bottom Dock (hidden on desktop) */
+.pos-bottom-dock {
+    display: none;
+}
+
+/* ── Smart Light-Mode Adaptation for Legacy Inline-Styled Views ── */
+[data-theme='light'] .pos-legacy-view {
+    color: var(--mera-text-primary);
+}
+
+[data-theme='light'] .pos-legacy-view .gc-panel-card {
+    background: #FFFFFF !important;
+    border-color: rgba(44, 24, 16, 0.1) !important;
+    box-shadow: 0 4px 16px rgba(44, 24, 16, 0.05) !important;
+    color: #1F1816 !important;
+}
+
+[data-theme='light'] .pos-legacy-view input,
+[data-theme='light'] .pos-legacy-view select,
+[data-theme='light'] .pos-legacy-view textarea {
+    background: #F7F3EE !important;
+    color: #1F1816 !important;
+    border-color: rgba(44, 24, 16, 0.16) !important;
+}
+
+/* Softly invert dark-only inline white alphas in legacy App.tsx views when Light Mode is active */
+[data-theme='light'] .pos-legacy-surface {
+    background: #FFFFFF !important;
+    color: #1F1816 !important;
+    border-color: rgba(44, 24, 16, 0.1) !important;
+}
+
+[data-theme='light'] .pos-legacy-view [style*='rgba(255, 255, 255, 0.03)'],
+[data-theme='light'] .pos-legacy-view [style*='rgba(255, 255, 255, 0.04)'],
+[data-theme='light'] .pos-legacy-view [style*='rgba(255, 255, 255, 0.05)'],
+[data-theme='light'] .pos-legacy-view [style*='rgba(255, 255, 255, 0.06)'],
+[data-theme='light'] .pos-legacy-view [style*='rgba(28, 28, 30'],
+[data-theme='light'] .pos-legacy-view [style*='rgb(28, 28, 30)'],
+[data-theme='light'] .pos-legacy-view [style*='rgb(21, 21, 23)'],
+[data-theme='light'] .pos-legacy-view [style*='rgb(20, 20, 22)'] {
+    background-color: #FFFFFF !important;
+    border-color: rgba(44, 24, 16, 0.1) !important;
+}
+
+[data-theme='light'] .pos-legacy-view [style*='color: rgb(255, 255, 255)'],
+[data-theme='light'] .pos-legacy-view [style*='color: rgba(255, 255, 255, 0.9'],
+[data-theme='light'] .pos-legacy-view [style*='color: rgba(255, 255, 255, 0.8'] {
+    color: #1F1816 !important;
+}
+
+[data-theme='light'] .pos-legacy-view [style*='color: rgba(255, 255, 255, 0.7'],
+[data-theme='light'] .pos-legacy-view [style*='color: rgba(255, 255, 255, 0.6'],
+[data-theme='light'] .pos-legacy-view [style*='color: rgba(255, 255, 255, 0.5'],
+[data-theme='light'] .pos-legacy-view [style*='color: rgba(255, 255, 255, 0.4'],
+[data-theme='light'] .pos-legacy-view [style*='color: rgba(255, 255, 255, 0.3'] {
+    color: #685B56 !important;
+}
+
+/* Preserve white text on explicitly colored solid brand/status buttons in Light Mode */
+[data-theme='light'] .pos-legacy-view button[style*='background: rgb(98, 33, 40)'],
+[data-theme='light'] .pos-legacy-view button[style*='background: rgb(139, 26, 26)'],
+[data-theme='light'] .pos-legacy-view button[style*='background: rgb(16, 185, 129)'],
+[data-theme='light'] .pos-legacy-view button[style*='background: rgb(52, 199, 89)'],
+[data-theme='light'] .pos-legacy-view button[style*='background: rgb(22, 163, 74)'],
+[data-theme='light'] .pos-legacy-view button[style*='background: rgb(239, 68, 68)'] {
+    color: #FFFFFF !important;
 }
 
 /* Realtime flash animation */
@@ -173,22 +429,6 @@ a {
     isolation: isolate;
 }
 
-.gc-shell::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background:
-        radial-gradient(42rem 28rem at -8% -12%, rgba(176, 106, 106, 0.12), transparent 68%),
-        radial-gradient(42rem 24rem at 108% 110%, rgba(106, 154, 176, 0.12), transparent 72%);
-    pointer-events: none;
-    z-index: 0;
-}
-
-.gc-shell > * {
-    position: relative;
-    z-index: 1;
-}
-
 .gc-left-rail {
     backdrop-filter: saturate(120%) blur(10px);
 }
@@ -199,7 +439,7 @@ a {
 
 .gc-slot-row {
     padding: 10px 0;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    border-top: 1px solid var(--mera-border);
 }
 
 .gc-time-label {
@@ -214,7 +454,7 @@ a {
     width: 5px;
     height: 5px;
     border-radius: 50%;
-    background: rgba(255, 255, 255, 0.22);
+    background: var(--mera-border-strong);
 }
 
 .gc-empty-slot {
@@ -250,8 +490,8 @@ a {
 
 .gc-panel-card {
     border: 1px solid var(--mera-border);
-    border-radius: 22px;
-    background: rgba(255, 255, 255, 0.03);
+    border-radius: 20px;
+    background: var(--mera-surface);
     box-shadow: var(--mera-shadow-sm);
     min-height: 0;
 }
@@ -270,6 +510,80 @@ a {
     align-items: start;
 }
 
+.pos-schedule-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 330px;
+    gap: 16px;
+    align-items: start;
+}
+
+.pos-cal-cell {
+    transition: background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.pos-cal-cell:hover {
+    background: var(--mera-surface-hover) !important;
+}
+
+.pos-agenda-card {
+    transition: transform 0.16s var(--mera-ease), border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.pos-agenda-card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--mera-shadow-md);
+}
+
+.fresha-slot-cell {
+    transition: background-color 0.14s ease;
+}
+
+.fresha-slot-cell:hover {
+    background: var(--mera-surface-hover) !important;
+}
+
+.fresha-slot-add {
+    opacity: 0;
+    transition: opacity 0.14s ease;
+}
+
+.fresha-slot-cell:hover .fresha-slot-add {
+    opacity: 1;
+}
+
+.fresha-ots-btn {
+    opacity: 0.45;
+    transition: all 0.16s var(--mera-ease);
+}
+
+.fresha-slot-cell:hover .fresha-ots-btn,
+.fresha-ots-btn:hover {
+    opacity: 1;
+    background: var(--mera-accent) !important;
+    color: #FFFFFF !important;
+    border-color: var(--mera-accent-bright) !important;
+    transform: translateY(-50%) scale(1.04);
+}
+
+@media (max-width: 1120px) {
+    .pos-schedule-split {
+        grid-template-columns: 1fr;
+    }
+}
+
+.pos-board-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+}
+
+@media (max-width: 1080px) {
+    .pos-board-split {
+        grid-template-columns: 1fr;
+    }
+}
+
 .gc-island-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -282,6 +596,11 @@ a {
     gap: 16px;
     padding: 16px;
     min-height: 0;
+}
+
+/* Payroll mobile card: hidden by default (desktop shows table row instead) */
+.gc-payroll-card-mobile {
+    display: none;
 }
 
 @media (max-width: 1460px) {
@@ -307,39 +626,11 @@ a {
     }
 }
 
-@media (max-width: 1080px) {
-    .gc-simple-app {
-        flex-direction: column;
-        height: 100%;
-        min-height: 100vh;
-        overflow: auto;
-    }
-
-    .gc-simple-rail {
-        width: 100%;
-        border-right: none !important;
-        border-bottom: 1px solid var(--mera-border);
-    }
-
-    .gc-simple-main {
-        overflow: visible !important;
-    }
-
-    .gc-pos-layout {
-        padding: 12px;
-        overflow: visible;
-    }
-}
-
-/* ── Mobile (phones up to 768px) ─────────────────────────── */
-@media (max-width: 768px) {
-    html {
-        overflow: auto;
-    }
-
+/* ── Tablet & Mobile (<= 900px): Sidebar collapses to Floating Bottom Dock ── */
+@media (max-width: 900px) {
+    html,
     body {
         overflow: auto;
-        font-size: 13px;
     }
 
     #root {
@@ -347,62 +638,80 @@ a {
         min-height: 100vh;
     }
 
-    /* App shell: allow natural scroll */
     .pos-app-shell {
         height: auto !important;
         min-height: 100dvh !important;
         overflow: visible !important;
+        flex-direction: column;
     }
 
-    /* Header: compact, wrap nav below logo row */
-    .pos-header {
-        padding: 10px 14px !important;
-        flex-wrap: wrap;
-        gap: 8px;
+    .pos-sidebar {
+        display: none !important;
     }
 
-    /* Logo stays on one line */
-    .pos-header-logo {
+    .pos-topbar {
+        margin: 10px 12px 0;
+        padding: 10px 14px;
+        border-radius: 16px;
+    }
+
+    .pos-main {
+        overflow: visible !important;
+        padding: 12px 12px 92px !important;
+    }
+
+    .pos-bottom-dock {
+        display: flex !important;
+        position: fixed;
+        left: 12px;
+        right: 12px;
+        bottom: 12px;
+        z-index: 600;
+        padding: 6px;
+        gap: 4px;
+        border-radius: 20px;
+        background: var(--mera-topbar-bg);
+        border: 1px solid var(--mera-border-strong);
+        box-shadow: var(--mera-shadow-lg);
+        backdrop-filter: saturate(180%) blur(22px);
+        -webkit-backdrop-filter: saturate(180%) blur(22px);
+    }
+
+    .pos-dock-btn {
         flex: 1;
         min-width: 0;
+        padding: 7px 4px;
+        border-radius: 14px;
+        border: none;
+        background: transparent;
+        color: var(--mera-text-secondary);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        font-size: 10px;
+        font-weight: 600;
+        transition: all 0.2s var(--mera-ease);
     }
 
-    /* Date hidden on mobile to save space */
+    .pos-dock-btn.is-active {
+        background: linear-gradient(135deg, var(--mera-accent) 0%, var(--mera-accent-bright) 100%);
+        color: #FFFFFF;
+        box-shadow: 0 6px 14px rgba(98, 33, 40, 0.3);
+    }
+}
+
+/* ── Mobile (phones up to 768px) ─────────────────────────── */
+@media (max-width: 768px) {
+    body {
+        font-size: 13px;
+    }
+
     .pos-header-date {
         display: none;
     }
 
-    /* Nav segment takes full width below header logo row */
-    .pos-nav-segment {
-        width: 100% !important;
-        order: 3;
-        justify-content: stretch;
-    }
-
-    /* Each nav button expands equally, icon+label stacked vertically */
-    .pos-nav-btn {
-        flex: 1 !important;
-        flex-direction: column !important;
-        gap: 2px !important;
-        padding: 6px 4px !important;
-        font-size: 10px !important;
-        border-radius: 8px !important;
-        justify-content: center;
-        align-items: center;
-    }
-
-    .pos-nav-icon svg {
-        width: 16px;
-        height: 16px;
-    }
-
-    /* Main content: scrollable, full-width */
-    .pos-main {
-        overflow: visible !important;
-        padding: 12px !important;
-    }
-
-    /* All grid layouts collapse to single column */
     .gc-pos-layout {
         grid-template-columns: 1fr !important;
         padding: 0 !important;
@@ -423,41 +732,33 @@ a {
         padding: 0 !important;
     }
 
-    /* Cards: rounder on mobile */
     .gc-panel-card {
         border-radius: 14px;
     }
 
-    /* Session pane: natural row flow */
     .gc-session-pane {
         grid-template-rows: auto auto;
         min-height: 0;
     }
 
-    /* ── Finance / Recap ── */
-    /* KPI grid: 2 cols on phone */
     .gc-kpi-grid {
         grid-template-columns: repeat(2, 1fr) !important;
         gap: 8px !important;
     }
 
-    /* Backoffice 3-col layout → single col */
     .gc-backoffice-layout > * {
         min-width: 0;
     }
 
-    /* Pill cards: smaller text on mobile */
     .gc-pill-card {
         padding: 10px 12px !important;
         font-size: 11px !important;
     }
 
-    /* Booking board: compact cards */
     .gc-booking-card {
         padding: 10px 12px !important;
     }
 
-    /* Pay modal fits phone screen */
     .gc-pay-modal {
         width: 100% !important;
         max-width: 100% !important;
@@ -470,7 +771,6 @@ a {
         max-height: 92dvh !important;
     }
 
-    /* Detail drawer full-screen on mobile */
     .gc-detail-drawer {
         width: 100% !important;
         max-width: 100vw !important;
@@ -480,37 +780,29 @@ a {
         border-radius: 20px 20px 0 0 !important;
     }
 
-    /* Recap mode toggle wraps */
     .gc-recap-mode-toggle {
         flex-wrap: wrap;
         justify-content: center;
     }
 
-    /* Transaction list: full width items */
     .gc-tx-row {
         flex-direction: column !important;
         align-items: flex-start !important;
         gap: 4px !important;
     }
 
-    /* ── Booking & POS view ── */
-
-    /* Pills: 6-col → 3-col on mobile */
     .gc-booking-pills {
         grid-template-columns: repeat(3, 1fr) !important;
     }
 
-    /* Tab strip: show on mobile */
     .gc-booking-tab-strip {
         display: flex !important;
     }
 
-    /* Mobile single-panel: show on mobile */
     .gc-booking-mobile-panel {
         display: block !important;
     }
 
-    /* Mobile panel card: scrollable, reasonable max-height */
     .gc-booking-mobile-panel > * {
         max-height: calc(100dvh - 310px);
         min-height: 280px;
@@ -521,29 +813,22 @@ a {
         -webkit-overflow-scrolling: touch;
     }
 
-    /* Desktop layout: hide on mobile */
     .gc-booking-desktop-layout {
         display: none !important;
     }
 
-    /* ── Owner data views ── */
-
-    /* Finance Today: 3-col → 1 col */
     .gc-finance-grid {
         grid-template-columns: 1fr !important;
     }
 
-    /* Monthly Recap: 2-col → 1 col */
     .gc-monthly-main-grid {
         grid-template-columns: 1fr !important;
     }
 
-    /* Payroll: hide desktop table header */
     .gc-payroll-table-header {
         display: none !important;
     }
 
-    /* Payroll: hide desktop row, show mobile card */
     .gc-payroll-row-desktop {
         display: none !important;
     }
@@ -552,7 +837,6 @@ a {
         display: block !important;
     }
 
-    /* Expense form: let inputs wrap on mobile */
     .gc-expense-form-row {
         flex-wrap: wrap !important;
     }
@@ -564,27 +848,86 @@ a {
     }
 }
 
-/* Payroll mobile card: hidden by default (desktop shows table row instead) */
-.gc-payroll-card-mobile {
-    display: none;
-}
-
-/* ── 480px: very small phones ── */
 @media (max-width: 480px) {
     .gc-kpi-grid {
         grid-template-columns: 1fr 1fr !important;
     }
 
-    .pos-nav-btn span:not(.pos-nav-icon) {
-        display: none;
+    .pos-dock-label {
+        font-size: 9px;
     }
+}
 
-    .pos-nav-icon svg {
-        width: 18px !important;
-        height: 18px !important;
-    }
+/* ── Méra Member Card 3D Interactive Physical Member Cards ── */
+.mpc-card-scene {
+    perspective: 1200px;
+    width: 100%;
+    aspect-ratio: 1011 / 639;
+    container-type: inline-size;
+    cursor: pointer;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
 
-    .pos-nav-btn {
-        padding: 8px 6px !important;
+.mpc-card-tilt {
+    width: 100%;
+    height: 100%;
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    transform-style: preserve-3d;
+}
+
+.mpc-card-inner {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    transform-style: preserve-3d;
+    transition: transform 0.68s cubic-bezier(0.22, 1, 0.36, 1);
+    border-radius: 16px;
+}
+
+.mpc-card-inner.is-flipped {
+    transform: rotateY(180deg);
+}
+
+.mpc-card-face {
+    position: absolute;
+    inset: 0;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.mpc-card-face-back {
+    transform: rotateY(180deg);
+}
+
+.mpc-card-sheen {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    transition: opacity 0.25s ease;
+    mix-blend-mode: overlay;
+}
+
+@keyframes mpc-vip-glow {
+    0%, 100% {
+        box-shadow: 0 14px 34px rgba(0, 0, 0, 0.38), 0 0 0 1px rgba(245, 208, 138, 0.45), 0 0 20px rgba(212, 155, 69, 0.18);
     }
+    50% {
+        box-shadow: 0 16px 38px rgba(0, 0, 0, 0.44), 0 0 0 1.5px rgba(245, 208, 138, 0.8), 0 0 28px rgba(212, 155, 69, 0.32);
+    }
+}
+
+.mpc-card-vip {
+    animation: mpc-vip-glow 3.6s ease-in-out infinite;
+}
+
+.mpc-stamp-pop {
+    transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.2s ease;
+}
+
+.mpc-stamp-pop:hover {
+    transform: scale(1.08);
 }

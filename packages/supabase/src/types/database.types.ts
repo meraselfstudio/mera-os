@@ -117,6 +117,8 @@ export interface BookingAddons {
     pax?: number
     product_id?: number | null   // main product id — stored since v2.1, absent in older bookings
     computed_price?: number       // price snapshot at booking time
+    mpc_member_code?: string | null   // Optional Méra Member Card code for active members
+    mpc_benefit_claim?: string | null // Optional daily benefit note (e.g. 'Weekday: Free 5 Menit atau 1 Print')
 }
 
 export interface BookingLineItem {
@@ -197,15 +199,18 @@ export function calcBookingLineItems(
                 : mainProduct.harga_dasar
         items.push({ label: mainProduct.nama, price: basePrice })
 
-        const baseCapacity = getProductBaseCapacity(mainProduct, room)
-        const extraPax = Math.max(0, pax - baseCapacity)
-        if (extraPax > 0) {
-            // Look up Add Person rate from products table; fall back to 25.000 if not found
-            const addPersonProduct = products.find(
-                p => p.is_addon && p.nama.toLowerCase().replace(/[\s_]+/g, '') === 'addperson',
-            )
-            const addPersonRate = addPersonProduct?.harga_dasar ?? 25_000
-            items.push({ label: `Add Person (${extraPax}×)`, price: extraPax * addPersonRate })
+        // Tiered ('bertingkat') products already include per-person pricing for all pax
+        if (mainProduct.tipe_harga !== 'bertingkat') {
+            const baseCapacity = getProductBaseCapacity(mainProduct, room)
+            const extraPax = Math.max(0, pax - baseCapacity)
+            if (extraPax > 0) {
+                // Look up Add Person rate from products table; fall back to 25.000 if not found
+                const addPersonProduct = products.find(
+                    p => p.is_addon && p.nama.toLowerCase().replace(/[\s_]+/g, '') === 'addperson',
+                )
+                const addPersonRate = addPersonProduct?.harga_dasar ?? 25_000
+                items.push({ label: `Add Person (${extraPax}×)`, price: extraPax * addPersonRate })
+            }
         }
     }
 
@@ -277,11 +282,7 @@ export interface Registration {
     session_id: string | null  // DD-SANITIZEDNAME-CODE format
     preferred_date: string | null
     preferred_time: string | null
-    addons: {
-        room: string | null
-        variant: string | null
-        selected_addons: string[] // e.g. ['EDITED_COLORED']
-    } | null
+    addons: BookingAddons | null
     expires_at: string | null  // Non-null only for ONLINE_KEEPSLOT (now + 6h)
     checked_in_at: string | null  // Set when customer self-check-in via QR at studio
     created_at: string
@@ -350,6 +351,85 @@ export interface PhoneBoothPhoto {
     created_at: string
 }
 
+// ── Méra Member Card Ecosystem ───────────────────────────────
+export type MpcMemberStatus = 'pending_payment' | 'active' | 'expired'
+export type MpcMembershipTierType = 'new' | 'early_renewal' | 'renewal'
+export type MpcCardDesign = 'identification' | 'retro'
+
+export type MpcBenefitType =
+    | 'signup_free_5min'
+    | 'weekday_free_5min'
+    | 'weekday_free_print'
+    | 'weekend_free_print'
+    | 'birthday_treat'
+    | 'special_event_treat'
+    | 'review_follow_print'
+    | 'hause_stamp_add'
+    | 'hause_stamp_remove'
+    | 'studio_stamp_add'
+    | 'studio_stamp_remove'
+    | 'hause_milestone_5_weekday_drink'
+    | 'hause_milestone_10'
+    | 'studio_milestone_3'
+    | 'studio_milestone_5'
+    | 'membership_early_renewal_30k'
+    | 'membership_renewal_35k'
+
+export type MpcDayType = 'weekday' | 'weekend'
+export type MpcOcrStatus = 'verified' | 'manual_review'
+export type MpcApprovalStatus = 'pending' | 'approved' | 'rejected'
+
+export interface MpcMember {
+    id: string
+    member_code: string          // Format: MERA-26-XXXX
+    full_name: string
+    instagram_handle: string     // Normalized lowercase tanpa '@'
+    birth_date: string           // YYYY-MM-DD
+    avatar_url: string | null
+    card_design?: MpcCardDesign
+    status: MpcMemberStatus
+    membership_tier_type: MpcMembershipTierType
+    valid_from: string | null
+    valid_until: string | null
+    activated_by: string | null
+    has_official_photo: boolean
+    hause_stamps: number         // 0..10 (initial 2)
+    studio_stamps: number        // 0..5  (initial 1)
+    has_vip_badge: boolean
+    hause_5_claimed: boolean
+    hause_10_claimed: boolean
+    studio_3_claimed: boolean
+    studio_5_claimed: boolean
+    created_at: string
+}
+
+export interface MpcRedemption {
+    id: string
+    member_id: string
+    benefit_type: MpcBenefitType
+    notes: string | null
+    staff_name: string | null
+    redeemed_at: string
+}
+
+export interface MpcStampClaim {
+    id: string
+    member_id: string
+    receipt_image_url: string
+    receipt_number: string | null
+    receipt_date: string         // YYYY-MM-DD
+    detected_total: number
+    day_type: MpcDayType
+    calculated_stamps: number    // 1 or 2
+    ocr_status: MpcOcrStatus
+    approval_status: MpcApprovalStatus
+    created_at: string
+}
+
+export interface MpcStampClaimWithMember extends MpcStampClaim {
+    mera_members: Pick<MpcMember, 'id' | 'member_code' | 'full_name' | 'instagram_handle' | 'hause_stamps' | 'has_vip_badge' | 'status'> | null
+}
+
 // ── Supabase Database helper type ─────────────────────────────
 export interface Database {
     public: {
@@ -393,6 +473,44 @@ export interface Database {
                 Row: PhoneBoothPhoto
                 Insert: Omit<PhoneBoothPhoto, 'id' | 'created_at'>
                 Update: Partial<Omit<PhoneBoothPhoto, 'id' | 'created_at'>>
+            }
+            mera_members: {
+                Row: MpcMember
+                Insert: Omit<MpcMember, 'id' | 'created_at' | 'status' | 'card_design' | 'membership_tier_type' | 'valid_from' | 'valid_until' | 'activated_by' | 'has_official_photo' | 'hause_stamps' | 'studio_stamps' | 'has_vip_badge' | 'hause_5_claimed' | 'hause_10_claimed' | 'studio_3_claimed' | 'studio_5_claimed' | 'avatar_url'> & {
+                    avatar_url?: string | null
+                    card_design?: MpcCardDesign
+                    status?: MpcMemberStatus
+                    membership_tier_type?: MpcMembershipTierType
+                    valid_from?: string | null
+                    valid_until?: string | null
+                    activated_by?: string | null
+                    has_official_photo?: boolean
+                    hause_stamps?: number
+                    studio_stamps?: number
+                    has_vip_badge?: boolean
+                    hause_5_claimed?: boolean
+                    hause_10_claimed?: boolean
+                    studio_3_claimed?: boolean
+                    studio_5_claimed?: boolean
+                }
+                Update: Partial<Omit<MpcMember, 'id' | 'created_at'>>
+            }
+            mera_member_redemptions: {
+                Row: MpcRedemption
+                Insert: Omit<MpcRedemption, 'id' | 'redeemed_at' | 'notes' | 'staff_name'> & {
+                    notes?: string | null
+                    staff_name?: string | null
+                }
+                Update: Partial<Omit<MpcRedemption, 'id' | 'redeemed_at'>>
+            }
+            mera_member_stamp_claims: {
+                Row: MpcStampClaim
+                Insert: Omit<MpcStampClaim, 'id' | 'created_at' | 'receipt_number' | 'ocr_status' | 'approval_status'> & {
+                    receipt_number?: string | null
+                    ocr_status?: MpcOcrStatus
+                    approval_status?: MpcApprovalStatus
+                }
+                Update: Partial<Omit<MpcStampClaim, 'id' | 'created_at'>>
             }
             cafe_categories: {
                 Row: {
