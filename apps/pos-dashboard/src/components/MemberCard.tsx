@@ -145,7 +145,7 @@ export default function MemberCard({
                             {isRetro ? (
                                 /* ── TEMPLATE 2 (2. Vintage) ── */
                                 <>
-                                    <div style={{ position: 'absolute', left: '6.3%', top: '15.8%', width: '33.2%', height: '68.4%', borderRadius: '0.6cqw', overflow: 'hidden' }}>
+                                    <div style={{ position: 'absolute', left: '6.6%', top: '11.9%', width: '33.0%', height: '67.4%', borderRadius: '0.4cqw', overflow: 'hidden' }}>
                                         {member.avatar_url ? (
                                             <img src={member.avatar_url} alt={member.full_name} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
                                         ) : (
@@ -155,30 +155,26 @@ export default function MemberCard({
                                         )}
                                     </div>
 
-                                    <div style={{ position: 'absolute', left: '44.8%', top: '39.6%', width: '48%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '3.6cqw', fontWeight: 700, color: '#272320', textTransform: 'uppercase', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    <div style={{ position: 'absolute', left: '44.5%', top: '35.2%', width: '49%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '3.1cqw', fontWeight: 700, color: '#272320', textTransform: 'uppercase', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                         {member.full_name}
                                     </div>
-                                    <div style={{ position: 'absolute', left: '44.8%', top: '49.8%', width: '21.5%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '3.05cqw', fontWeight: 700, color: '#272320', textTransform: 'uppercase', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    <div style={{ position: 'absolute', left: '44.5%', top: '45.1%', width: '49%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '3.0cqw', fontWeight: 700, color: '#272320', textTransform: 'uppercase', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                         @{member.instagram_handle}
                                     </div>
-                                    <div style={{ position: 'absolute', left: '67.1%', top: '49.8%', width: '29%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '3.05cqw', fontWeight: 700, color: st === 'pending_payment' ? '#B45309' : '#272320', lineHeight: 1.15, whiteSpace: 'nowrap' }}>
-                                        {validFormatted}
-                                    </div>
-                                    <div style={{ position: 'absolute', left: '44.8%', top: '59.8%', width: '32%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '3.05cqw', fontWeight: 700, color: '#272320', lineHeight: 1.15, whiteSpace: 'nowrap' }}>
+                                    <div style={{ position: 'absolute', left: '44.5%', top: '54.9%', width: '34%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '3.0cqw', fontWeight: 700, color: '#272320', lineHeight: 1.15, whiteSpace: 'nowrap' }}>
                                         {dobFormatted}
                                     </div>
-                                    <div style={{ position: 'absolute', left: '82.1%', top: '70.8%', width: '15.6%', aspectRatio: '1 / 1' }}>
+                                    <div style={{ position: 'absolute', left: '6.6%', top: '88.5%', width: '34%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '2.8cqw', fontWeight: 700, color: st === 'pending_payment' ? '#B45309' : '#272320', lineHeight: 1.15, whiteSpace: 'nowrap' }}>
+                                        {validFormatted}
+                                    </div>
+                                    <div style={{ position: 'absolute', left: '82.0%', top: '70.1%', width: '11.1%', aspectRatio: '1 / 1' }}>
                                         <QRCode value={cardUrl} size={128} style={{ width: '100%', height: '100%', display: 'block' }} bgColor="transparent" fgColor="#1B1917" />
                                     </div>
                                 </>
                             ) : (
                                 /* ── TEMPLATE 1 (1. Minimalist) ── */
                                 <>
-                                    <div style={{ position: 'absolute', left: '14.4%', top: '8.2%', width: '19.5%', aspectRatio: '1 / 1' }}>
-                                        <QRCode value={cardUrl} size={128} style={{ width: '100%', height: '100%', display: 'block' }} bgColor="transparent" fgColor="#111111" />
-                                    </div>
-
-                                    <div style={{ position: 'absolute', left: '6.95%', top: '42.4%', width: '27.3%', height: '48.5%', borderRadius: '2.1cqw', overflow: 'hidden' }}>
+                                    <div style={{ position: 'absolute', left: '6.9%', top: '10.4%', width: '27.7%', height: '48.8%', borderRadius: '2.0cqw', overflow: 'hidden' }}>
                                         {member.avatar_url ? (
                                             <img src={member.avatar_url} alt={member.full_name} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
                                         ) : (
@@ -188,16 +184,20 @@ export default function MemberCard({
                                         )}
                                     </div>
 
-                                    <div style={{ position: 'absolute', right: '14.2%', top: '25.8%', maxWidth: '35%', fontSize: '3.05cqw', fontWeight: 700, color: '#111111', textAlign: 'right', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    <div style={{ position: 'absolute', left: '15.2%', top: '71.5%', width: '11.1%', aspectRatio: '1 / 1' }}>
+                                        <QRCode value={cardUrl} size={128} style={{ width: '100%', height: '100%', display: 'block' }} bgColor="transparent" fgColor="#111111" />
+                                    </div>
+
+                                    <div style={{ position: 'absolute', left: '38.4%', top: '27.0%', width: '47.6%', fontSize: '2.85cqw', fontWeight: 700, color: '#111111', textAlign: 'left', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                         {member.full_name}
                                     </div>
-                                    <div style={{ position: 'absolute', right: '14.2%', top: '39.8%', maxWidth: '33%', fontSize: '3.05cqw', fontWeight: 700, color: '#111111', textAlign: 'right', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    <div style={{ position: 'absolute', left: '38.4%', top: '41.0%', width: '47.6%', fontSize: '2.85cqw', fontWeight: 700, color: '#111111', textAlign: 'left', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                         @{member.instagram_handle}
                                     </div>
-                                    <div style={{ position: 'absolute', right: '14.2%', top: '53.5%', maxWidth: '30%', fontSize: '3.05cqw', fontWeight: 700, color: '#111111', textAlign: 'right', lineHeight: 1.15, whiteSpace: 'nowrap' }}>
+                                    <div style={{ position: 'absolute', left: '38.4%', top: '54.8%', width: '47.6%', fontSize: '2.85cqw', fontWeight: 700, color: '#111111', textAlign: 'left', lineHeight: 1.15, whiteSpace: 'nowrap' }}>
                                         {dobFormatted}
                                     </div>
-                                    <div style={{ position: 'absolute', right: '14.2%', top: '67.4%', maxWidth: '30%', fontSize: '3.05cqw', fontWeight: 700, color: st === 'pending_payment' ? '#B45309' : '#111111', textAlign: 'right', lineHeight: 1.15, whiteSpace: 'nowrap' }}>
+                                    <div style={{ position: 'absolute', left: '38.4%', top: '68.6%', width: '47.6%', fontSize: '2.85cqw', fontWeight: 700, color: st === 'pending_payment' ? '#B45309' : '#111111', textAlign: 'left', lineHeight: 1.15, whiteSpace: 'nowrap' }}>
                                         {validFormatted}
                                     </div>
                                 </>

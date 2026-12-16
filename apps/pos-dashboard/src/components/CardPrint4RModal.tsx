@@ -144,8 +144,8 @@ export default function CardPrint4RModal({
         }
         if (!avatarImg) throw new Error('Gagal memuat foto untuk disimpan.')
 
-        const avW = Math.round(isRetro ? CARD_W * 0.332 : CARD_W * 0.273)
-        const avH = Math.round(isRetro ? CARD_H * 0.684 : CARD_H * 0.485)
+        const avW = Math.round(isRetro ? CARD_W * 0.330 : CARD_W * 0.277)
+        const avH = Math.round(isRetro ? CARD_H * 0.674 : CARD_H * 0.488)
         // Export at 2x crisp resolution (e.g. ~670×874 or ~552×620)
         const outW = avW * 2
         const outH = avH * 2
@@ -298,8 +298,8 @@ export default function CardPrint4RModal({
 
             // 2. Avatar box coordinates (exact match to preview)
             const avBox = isRetro
-                ? { x: CARD_W * 0.063, y: CARD_H * 0.158, w: CARD_W * 0.332, h: CARD_H * 0.684, r: 6 }
-                : { x: CARD_W * 0.0695, y: CARD_H * 0.424, w: CARD_W * 0.273, h: CARD_H * 0.485, r: 22 }
+                ? { x: CARD_W * 0.066, y: CARD_H * 0.119, w: CARD_W * 0.330, h: CARD_H * 0.674, r: 4 }
+                : { x: CARD_W * 0.069, y: CARD_H * 0.104, w: CARD_W * 0.277, h: CARD_H * 0.488, r: 20 }
 
             ctx.save()
             drawRoundedRectPath(ctx, avBox.x, avBox.y, avBox.w, avBox.h, avBox.r)
@@ -337,45 +337,47 @@ export default function CardPrint4RModal({
                 ctx.textBaseline = 'top'
 
                 // NAME
-                ctx.font = `700 ${Math.round(CARD_W * 0.036)}px "Space Mono", ui-monospace, monospace`
-                ctx.fillText(member.full_name.toUpperCase(), CARD_W * 0.448, CARD_H * 0.396, CARD_W * 0.48)
+                ctx.font = `700 ${Math.round(CARD_W * 0.031)}px "Space Mono", ui-monospace, monospace`
+                ctx.fillText(member.full_name.toUpperCase(), CARD_W * 0.445, CARD_H * 0.352, CARD_W * 0.49)
 
                 // USERNAME
-                ctx.font = `700 ${Math.round(CARD_W * 0.0305)}px "Space Mono", ui-monospace, monospace`
-                ctx.fillText(`@${member.instagram_handle.toUpperCase()}`, CARD_W * 0.448, CARD_H * 0.498, CARD_W * 0.215)
-
-                // VALID UNTIL
-                ctx.fillStyle = st === 'pending_payment' ? '#B45309' : '#272320'
-                ctx.fillText(validFormatted, CARD_W * 0.671, CARD_H * 0.498, CARD_W * 0.29)
+                ctx.font = `700 ${Math.round(CARD_W * 0.030)}px "Space Mono", ui-monospace, monospace`
+                ctx.fillText(`@${member.instagram_handle.toUpperCase()}`, CARD_W * 0.445, CARD_H * 0.451, CARD_W * 0.49)
 
                 // DATE OF BIRTH
                 ctx.fillStyle = '#272320'
-                ctx.fillText(dobFormatted, CARD_W * 0.448, CARD_H * 0.598, CARD_W * 0.32)
+                ctx.fillText(dobFormatted, CARD_W * 0.445, CARD_H * 0.549, CARD_W * 0.34)
+
+                // VALID UNTIL (bottom-left)
+                ctx.font = `700 ${Math.round(CARD_W * 0.028)}px "Space Mono", ui-monospace, monospace`
+                ctx.fillStyle = st === 'pending_payment' ? '#B45309' : '#272320'
+                ctx.fillText(validFormatted, CARD_W * 0.066, CARD_H * 0.885, CARD_W * 0.34)
 
                 // QR Code (bottom-right)
                 if (qrImg) {
-                    const qrSize = CARD_W * 0.156
-                    ctx.drawImage(qrImg, CARD_W * 0.821, CARD_H * 0.708, qrSize, qrSize)
+                    const qrSize = CARD_W * 0.111
+                    ctx.drawImage(qrImg, CARD_W * 0.820, CARD_H * 0.701, qrSize, qrSize)
                 }
             } else {
-                // Paper ID / Minimalist (right-aligned values)
+                // Paper ID / Minimalist (left-aligned values above each divider line)
                 ctx.fillStyle = '#111111'
-                ctx.textAlign = 'right'
+                ctx.textAlign = 'left'
                 ctx.textBaseline = 'top'
-                ctx.font = `700 ${Math.round(CARD_W * 0.0305)}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`
+                ctx.font = `700 ${Math.round(CARD_W * 0.0285)}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`
 
-                const rightX = CARD_W * (1 - 0.142)
-                ctx.fillText(member.full_name, rightX, CARD_H * 0.258, CARD_W * 0.35)
-                ctx.fillText(`@${member.instagram_handle}`, rightX, CARD_H * 0.398, CARD_W * 0.33)
-                ctx.fillText(dobFormatted, rightX, CARD_H * 0.535, CARD_W * 0.3)
+                const leftX = CARD_W * 0.384
+                const maxW = CARD_W * 0.476
+                ctx.fillText(member.full_name, leftX, CARD_H * 0.270, maxW)
+                ctx.fillText(`@${member.instagram_handle}`, leftX, CARD_H * 0.410, maxW)
+                ctx.fillText(dobFormatted, leftX, CARD_H * 0.548, maxW)
 
                 ctx.fillStyle = st === 'pending_payment' ? '#B45309' : '#111111'
-                ctx.fillText(validFormatted, rightX, CARD_H * 0.674, CARD_W * 0.3)
+                ctx.fillText(validFormatted, leftX, CARD_H * 0.686, maxW)
 
-                // QR Code (top-left)
+                // QR Code (bottom-left)
                 if (qrImg) {
-                    const qrSize = CARD_W * 0.195
-                    ctx.drawImage(qrImg, CARD_W * 0.144, CARD_H * 0.082, qrSize, qrSize)
+                    const qrSize = CARD_W * 0.111
+                    ctx.drawImage(qrImg, CARD_W * 0.152, CARD_H * 0.715, qrSize, qrSize)
                 }
             }
 
@@ -495,8 +497,8 @@ export default function CardPrint4RModal({
     }
 
     // Compute exact uncropped image geometry inside the avatar frame (100% identical to canvas math!)
-    const frameW = isRetro ? CARD_W * 0.332 : CARD_W * 0.273
-    const frameH = isRetro ? CARD_H * 0.684 : CARD_H * 0.485
+    const frameW = isRetro ? CARD_W * 0.330 : CARD_W * 0.277
+    const frameH = isRetro ? CARD_H * 0.674 : CARD_H * 0.488
     const frameRatio = frameW / frameH
     const imgRatio = photoDims && photoDims.h > 0 ? photoDims.w / photoDims.h : frameRatio
     // Match cover scaling without pre-cropping so dragging reveals the full original photo
@@ -542,11 +544,11 @@ export default function CardPrint4RModal({
                 onPointerCancel={interactive ? handlePointerUp : undefined}
                 style={{
                     position: 'absolute',
-                    left: isRetro ? '6.3%' : '6.95%',
-                    top: isRetro ? '15.8%' : '42.4%',
-                    width: isRetro ? '33.2%' : '27.3%',
-                    height: isRetro ? '68.4%' : '48.5%',
-                    borderRadius: isRetro ? '0.6cqw' : '2.1cqw',
+                    left: isRetro ? '6.6%' : '6.9%',
+                    top: isRetro ? '11.9%' : '10.4%',
+                    width: isRetro ? '33.0%' : '27.7%',
+                    height: isRetro ? '67.4%' : '48.8%',
+                    borderRadius: isRetro ? '0.4cqw' : '2.0cqw',
                     overflow: 'hidden',
                     cursor: interactive && photoSrc ? 'grab' : 'default',
                     touchAction: 'none',
@@ -601,37 +603,37 @@ export default function CardPrint4RModal({
 
             {isRetro ? (
                 <>
-                    <div style={{ position: 'absolute', left: '44.8%', top: '39.6%', width: '48%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '3.6cqw', fontWeight: 700, color: '#272320', textTransform: 'uppercase', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', pointerEvents: 'none' }}>
+                    <div style={{ position: 'absolute', left: '44.5%', top: '35.2%', width: '49%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '3.1cqw', fontWeight: 700, color: '#272320', textTransform: 'uppercase', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', pointerEvents: 'none' }}>
                         {member.full_name}
                     </div>
-                    <div style={{ position: 'absolute', left: '44.8%', top: '49.8%', width: '21.5%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '3.05cqw', fontWeight: 700, color: '#272320', textTransform: 'uppercase', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', pointerEvents: 'none' }}>
+                    <div style={{ position: 'absolute', left: '44.5%', top: '45.1%', width: '49%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '3.0cqw', fontWeight: 700, color: '#272320', textTransform: 'uppercase', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', pointerEvents: 'none' }}>
                         @{member.instagram_handle}
                     </div>
-                    <div style={{ position: 'absolute', left: '67.1%', top: '49.8%', width: '29%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '3.05cqw', fontWeight: 700, color: st === 'pending_payment' ? '#B45309' : '#272320', lineHeight: 1.15, whiteSpace: 'nowrap', pointerEvents: 'none' }}>
-                        {validFormatted}
-                    </div>
-                    <div style={{ position: 'absolute', left: '44.8%', top: '59.8%', width: '32%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '3.05cqw', fontWeight: 700, color: '#272320', lineHeight: 1.15, whiteSpace: 'nowrap', pointerEvents: 'none' }}>
+                    <div style={{ position: 'absolute', left: '44.5%', top: '54.9%', width: '34%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '3.0cqw', fontWeight: 700, color: '#272320', lineHeight: 1.15, whiteSpace: 'nowrap', pointerEvents: 'none' }}>
                         {dobFormatted}
                     </div>
-                    <div style={{ position: 'absolute', left: '82.1%', top: '70.8%', width: '15.6%', aspectRatio: '1 / 1', pointerEvents: 'none' }}>
+                    <div style={{ position: 'absolute', left: '6.6%', top: '88.5%', width: '34%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '2.8cqw', fontWeight: 700, color: st === 'pending_payment' ? '#B45309' : '#272320', lineHeight: 1.15, whiteSpace: 'nowrap', pointerEvents: 'none' }}>
+                        {validFormatted}
+                    </div>
+                    <div style={{ position: 'absolute', left: '82.0%', top: '70.1%', width: '11.1%', aspectRatio: '1 / 1', pointerEvents: 'none' }}>
                         <QRCode value={cardUrl} size={128} style={{ width: '100%', height: '100%', display: 'block' }} bgColor="transparent" fgColor="#1B1917" />
                     </div>
                 </>
             ) : (
                 <>
-                    <div style={{ position: 'absolute', left: '14.4%', top: '8.2%', width: '19.5%', aspectRatio: '1 / 1', pointerEvents: 'none' }}>
+                    <div style={{ position: 'absolute', left: '15.2%', top: '71.5%', width: '11.1%', aspectRatio: '1 / 1', pointerEvents: 'none' }}>
                         <QRCode value={cardUrl} size={128} style={{ width: '100%', height: '100%', display: 'block' }} bgColor="transparent" fgColor="#111111" />
                     </div>
-                    <div style={{ position: 'absolute', right: '14.2%', top: '25.8%', maxWidth: '35%', fontSize: '3.05cqw', fontWeight: 700, color: '#111111', textAlign: 'right', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', pointerEvents: 'none' }}>
+                    <div style={{ position: 'absolute', left: '38.4%', top: '27.0%', width: '47.6%', fontSize: '2.85cqw', fontWeight: 700, color: '#111111', textAlign: 'left', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', pointerEvents: 'none' }}>
                         {member.full_name}
                     </div>
-                    <div style={{ position: 'absolute', right: '14.2%', top: '39.8%', maxWidth: '33%', fontSize: '3.05cqw', fontWeight: 700, color: '#111111', textAlign: 'right', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', pointerEvents: 'none' }}>
+                    <div style={{ position: 'absolute', left: '38.4%', top: '41.0%', width: '47.6%', fontSize: '2.85cqw', fontWeight: 700, color: '#111111', textAlign: 'left', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', pointerEvents: 'none' }}>
                         @{member.instagram_handle}
                     </div>
-                    <div style={{ position: 'absolute', right: '14.2%', top: '53.5%', maxWidth: '30%', fontSize: '3.05cqw', fontWeight: 700, color: '#111111', textAlign: 'right', lineHeight: 1.15, whiteSpace: 'nowrap', pointerEvents: 'none' }}>
+                    <div style={{ position: 'absolute', left: '38.4%', top: '54.8%', width: '47.6%', fontSize: '2.85cqw', fontWeight: 700, color: '#111111', textAlign: 'left', lineHeight: 1.15, whiteSpace: 'nowrap', pointerEvents: 'none' }}>
                         {dobFormatted}
                     </div>
-                    <div style={{ position: 'absolute', right: '14.2%', top: '67.4%', maxWidth: '30%', fontSize: '3.05cqw', fontWeight: 700, color: st === 'pending_payment' ? '#B45309' : '#111111', textAlign: 'right', lineHeight: 1.15, whiteSpace: 'nowrap', pointerEvents: 'none' }}>
+                    <div style={{ position: 'absolute', left: '38.4%', top: '68.6%', width: '47.6%', fontSize: '2.85cqw', fontWeight: 700, color: st === 'pending_payment' ? '#B45309' : '#111111', textAlign: 'left', lineHeight: 1.15, whiteSpace: 'nowrap', pointerEvents: 'none' }}>
                         {validFormatted}
                     </div>
                 </>
