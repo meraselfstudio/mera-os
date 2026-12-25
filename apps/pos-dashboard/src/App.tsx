@@ -41,6 +41,11 @@ const cafeCrewNavItems: Array<{ key: ViewKey; label: string; icon: React.ReactNo
 
 const OWNER_PIN_LENGTH = 4
 
+const isHauseSubdomain =
+  typeof window !== 'undefined' &&
+  (window.location.hostname === 'hause.meraselfstudio.com' ||
+    window.location.hostname.startsWith('hause.'))
+
 function escapeHtml(str: string): string {
   return str
     .replace(/&/g, '&amp;')
@@ -337,8 +342,15 @@ export default function App() {
     if (typeof window !== 'undefined' && window.location.pathname.startsWith('/members')) {
       return 'members'
     }
+    if (isHauseSubdomain) return 'cafe_pos'
     return 'schedule'
   })
+
+  useEffect(() => {
+    if (isHauseSubdomain) {
+      document.title = 'POS Méra Hause'
+    }
+  }, [])
   const [role, setRole] = useState<RoleKey | null>(() => {
     if (typeof window !== 'undefined') return localStorage.getItem('mera_pos_role') as RoleKey | null
     return null
@@ -484,7 +496,7 @@ export default function App() {
     return crewList.find(c => c.id === activeCrewId) ?? null
   }, [activeCrewId, crewList])
 
-  const isActiveCafeCrew = role === 'crew' && isCafeCrew(activeCrew)
+  const isActiveCafeCrew = role === 'crew' && (isCafeCrew(activeCrew) || isHauseSubdomain)
 
   // Keep Méra Hause crew (Nona / Izza / Bhagas) focused on POS Méra Hause, Member Management & Attendance
   useEffect(() => {
@@ -1537,7 +1549,9 @@ export default function App() {
         <div style={{ width: 'min(420px, 100%)', display: 'grid', gap: 14 }}>
           <div style={{ textAlign: 'center', marginBottom: 4 }}>
             <img src="/mera-logo-white.png" alt="Méra" style={{ height: 40, marginBottom: 10 }} />
-            <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', letterSpacing: '0.12em', textTransform: 'uppercase', fontWeight: 600 }}>Operating System</p>
+            <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', letterSpacing: '0.12em', textTransform: 'uppercase', fontWeight: 600 }}>
+              {isHauseSubdomain ? 'Méra Hause POS' : 'Operating System'}
+            </p>
           </div>
 
           <Card>
@@ -1816,7 +1830,7 @@ export default function App() {
               </div>
               <div>
                 <div style={{ fontSize: 14, fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--mera-text-primary)', lineHeight: 1.15 }}>
-                  Méra OS
+                  {isHauseSubdomain ? 'Méra Hause' : 'Méra OS'}
                 </div>
               </div>
             </div>
@@ -4506,7 +4520,7 @@ export default function App() {
               {view === 'members' && (
                 <MembersBoard
                   staffName={activeCrew?.nama || (role === 'owner' ? 'Owner' : 'Crew')}
-                  defaultCrewLocation={isActiveCafeCrew ? 'Crew Méra Hause' : 'Crew Méra Self Studio'}
+                  defaultCrewLocation={isActiveCafeCrew || isHauseSubdomain ? 'Crew Méra Hause' : 'Crew Méra Self Studio'}
                 />
               )}
 
