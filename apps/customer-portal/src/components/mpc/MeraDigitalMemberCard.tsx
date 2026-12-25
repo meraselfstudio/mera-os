@@ -72,6 +72,10 @@ export default function MeraDigitalMemberCard({
     const effectiveStatus = getEffectiveMemberStatus(member)
     const isPending = effectiveStatus === 'pending_payment'
     const isExpired = effectiveStatus === 'expired'
+    const isCrewActivated = effectiveStatus === 'active' && member.id !== 'preview'
+    const templateSrc = isCrewActivated
+        ? designMeta.templatePath
+        : designMeta.templatePath.replace(/\.png$/, '-pending.png')
     const daysLeft = getDaysRemaining(member.valid_until)
     const cardUrl = `https://meraselfstudio.com/member/card/${member.member_code}`
     const clock = now ? formatLiveWibClock(now) : { time: '--:--:--', date: 'Loading...' }
@@ -180,9 +184,9 @@ export default function MeraDigitalMemberCard({
                     background: isDark ? '#1A1818' : isVintage ? '#F4EFE5' : '#F0EFEA',
                 }}
             >
-                {/* Exact Card Template Artwork (1011 × 639) */}
+                {/* Exact Card Template Artwork (1011 × 639) — shows APPROVED stamp only after crew activation */}
                 <img
-                    src={designMeta.templatePath}
+                    src={templateSrc}
                     alt={`Méra Member Card — ${designMeta.shortLabel}`}
                     style={{
                         position: 'absolute',
@@ -223,15 +227,15 @@ export default function MeraDigitalMemberCard({
                         <div
                             style={{
                                 position: 'absolute',
-                                left: '44.8%',
-                                top: '28.0%',
+                                left: '45.15%',
+                                top: '27.3%',
                                 width: '49%',
                                 fontFamily: "'Space Mono', ui-monospace, monospace",
                                 fontSize: '2.9cqw',
                                 fontWeight: 700,
                                 color: inkColor,
                                 textTransform: 'uppercase',
-                                lineHeight: 1.15,
+                                lineHeight: 1.05,
                                 overflow: 'hidden',
                                 textOverflow: 'ellipsis',
                                 whiteSpace: 'nowrap',
@@ -244,15 +248,15 @@ export default function MeraDigitalMemberCard({
                         <div
                             style={{
                                 position: 'absolute',
-                                left: '44.8%',
-                                top: '37.8%',
+                                left: '45.15%',
+                                top: '37.15%',
                                 width: '49%',
                                 fontFamily: "'Space Mono', ui-monospace, monospace",
                                 fontSize: '2.8cqw',
                                 fontWeight: 700,
                                 color: inkColor,
                                 textTransform: 'uppercase',
-                                lineHeight: 1.15,
+                                lineHeight: 1.05,
                                 overflow: 'hidden',
                                 textOverflow: 'ellipsis',
                                 whiteSpace: 'nowrap',
@@ -265,14 +269,14 @@ export default function MeraDigitalMemberCard({
                         <div
                             style={{
                                 position: 'absolute',
-                                left: '44.8%',
-                                top: '47.6%',
+                                left: '45.15%',
+                                top: '47.0%',
                                 width: '36%',
                                 fontFamily: "'Space Mono', ui-monospace, monospace",
                                 fontSize: '2.8cqw',
                                 fontWeight: 700,
                                 color: inkColor,
-                                lineHeight: 1.15,
+                                lineHeight: 1.05,
                                 whiteSpace: 'nowrap',
                             }}
                         >
@@ -283,14 +287,15 @@ export default function MeraDigitalMemberCard({
                         <div
                             style={{
                                 position: 'absolute',
-                                left: '19.5%',
-                                top: '92.4%',
+                                left: '19.8%',
+                                top: '93.5%',
+                                transform: 'translateY(-50%)',
                                 width: '28%',
                                 fontFamily: "'Space Mono', ui-monospace, monospace",
-                                fontSize: '2.4cqw',
+                                fontSize: '2.15cqw',
                                 fontWeight: 700,
                                 color: isPending ? '#F59E0B' : inkColor,
-                                lineHeight: 1.15,
+                                lineHeight: 1,
                                 whiteSpace: 'nowrap',
                             }}
                         >
@@ -324,14 +329,15 @@ export default function MeraDigitalMemberCard({
                         <div
                             style={{
                                 position: 'absolute',
-                                left: '48.8%',
-                                top: '22.4%',
+                                left: '48.5%',
+                                top: '23.85%',
+                                transform: 'translateY(-50%)',
                                 width: '46%',
-                                fontSize: '2.75cqw',
+                                fontSize: '2.4cqw',
                                 fontWeight: 700,
                                 color: inkColor,
                                 textAlign: 'left',
-                                lineHeight: 1.15,
+                                lineHeight: 1,
                                 overflow: 'hidden',
                                 textOverflow: 'ellipsis',
                                 whiteSpace: 'nowrap',
@@ -344,14 +350,15 @@ export default function MeraDigitalMemberCard({
                         <div
                             style={{
                                 position: 'absolute',
-                                left: '53.0%',
-                                top: '28.8%',
+                                left: '52.8%',
+                                top: '30.45%',
+                                transform: 'translateY(-50%)',
                                 width: '42%',
-                                fontSize: '2.75cqw',
+                                fontSize: '2.4cqw',
                                 fontWeight: 700,
                                 color: inkColor,
                                 textAlign: 'left',
-                                lineHeight: 1.15,
+                                lineHeight: 1,
                                 overflow: 'hidden',
                                 textOverflow: 'ellipsis',
                                 whiteSpace: 'nowrap',
@@ -364,14 +371,15 @@ export default function MeraDigitalMemberCard({
                         <div
                             style={{
                                 position: 'absolute',
-                                left: '55.0%',
-                                top: '35.2%',
+                                left: '54.8%',
+                                top: '36.65%',
+                                transform: 'translateY(-50%)',
                                 width: '40%',
-                                fontSize: '2.75cqw',
+                                fontSize: '2.4cqw',
                                 fontWeight: 700,
                                 color: inkColor,
                                 textAlign: 'left',
-                                lineHeight: 1.15,
+                                lineHeight: 1,
                                 whiteSpace: 'nowrap',
                             }}
                         >
@@ -382,14 +390,15 @@ export default function MeraDigitalMemberCard({
                         <div
                             style={{
                                 position: 'absolute',
-                                left: '51.5%',
-                                top: '55.1%',
+                                left: '52.5%',
+                                top: '56.2%',
+                                transform: 'translateY(-50%)',
                                 width: '24%',
                                 fontSize: '2.25cqw',
                                 fontWeight: 700,
                                 color: isPending ? '#F59E0B' : inkColor,
                                 textAlign: 'left',
-                                lineHeight: 1.15,
+                                lineHeight: 1,
                                 whiteSpace: 'nowrap',
                             }}
                         >

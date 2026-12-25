@@ -341,13 +341,12 @@ export default function ClubLandingPage() {
                 >
                     {!registeredMember ? (
                         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                            {/* Choose Your Card Design (4 Options) + Live Card Preview */}
+                            {/* Choose Your Card Design + Live Card Preview */}
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                                     <label style={{ fontSize: 12, fontWeight: 700, color: WOOD }}>
-                                        {tr('Pilih Desain Kartu (4 Pilihan)', 'Choose Your Card Design (4 Options)')}
+                                        {tr('Pilih Desain Kartu :', 'Choose Your Card Design :')}
                                     </label>
-                                    <span style={{ fontSize: 11, color: TEXT_MUTED }}>{tr('Pratinjau langsung', 'Live preview')}</span>
                                 </div>
 
                                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
@@ -509,14 +508,14 @@ export default function ClubLandingPage() {
                                     )}
                                     <div style={{ minWidth: 0 }}>
                                         <div style={{ fontSize: 12.5, fontWeight: 700, color: WOOD }}>
-                                            {tr('Foto Profil Member Card', 'Member Card Avatar')}
+                                            {tr('Upload Foto untuk Member Card', 'Upload Photo for Member Card')}
                                         </div>
                                         <div style={{ fontSize: 11, color: TEXT_MUTED, marginTop: 2, lineHeight: 1.4 }}>
                                             {compressingPhoto
                                                 ? tr('Mengompres foto...', 'Compressing photo...')
                                                 : avatarPreviewUrl
-                                                ? tr(`Foto siap (${avatarSizeKb ?? '~'} KB, otomatis dikompres)`, `Photo ready (${avatarSizeKb ?? '~'} KB, auto-compressed)`)
-                                                : tr('Memakai ikon profil bawaan kartu — gratis 5 menit sesi foto studio!', 'Using the default card person icon — free 5-min studio shoot included!')}
+                                                    ? tr(`Foto siap (${avatarSizeKb ?? '~'} KB, otomatis dikompres)`, `Photo ready (${avatarSizeKb ?? '~'} KB, auto-compressed)`)
+                                                    : tr('Dapatkan 5 menit sesi foto Avatar gratis!', 'Get 5-minute free Avatar photo session!')}
                                         </div>
                                     </div>
                                 </div>
@@ -537,57 +536,72 @@ export default function ClubLandingPage() {
                                     style={{ display: 'none' }}
                                 />
 
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8 }}>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
                                     <button
                                         type="button"
                                         disabled={compressingPhoto || submitting}
                                         onClick={() => cameraInputRef.current?.click()}
                                         style={{
-                                            padding: '10px 10px',
+                                            padding: '10px 6px',
+                                            minHeight: 42,
                                             borderRadius: 12,
                                             border: photoMode === 'camera' && avatarPreviewUrl ? `1.5px solid ${MAROON}` : `1px solid ${BORDER}`,
                                             background: photoMode === 'camera' && avatarPreviewUrl ? 'rgba(98,33,40,0.08)' : CARD,
                                             color: WOOD,
-                                            fontSize: 12,
+                                            fontSize: 11.5,
                                             fontWeight: 700,
                                             cursor: 'pointer',
+                                            whiteSpace: 'nowrap',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
                                         }}
                                     >
-                                        {tr('📷 Ambil Foto', '📷 Take Photo')}
+                                        {tr('Ambil Foto', 'Take Photo')}
                                     </button>
                                     <button
                                         type="button"
                                         disabled={compressingPhoto || submitting}
                                         onClick={() => galleryInputRef.current?.click()}
                                         style={{
-                                            padding: '10px 10px',
+                                            padding: '10px 6px',
+                                            minHeight: 42,
                                             borderRadius: 12,
                                             border: photoMode === 'gallery' && avatarPreviewUrl ? `1.5px solid ${MAROON}` : `1px solid ${BORDER}`,
                                             background: photoMode === 'gallery' && avatarPreviewUrl ? 'rgba(98,33,40,0.08)' : CARD,
                                             color: WOOD,
-                                            fontSize: 12,
+                                            fontSize: 11.5,
                                             fontWeight: 700,
                                             cursor: 'pointer',
+                                            whiteSpace: 'nowrap',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
                                         }}
                                     >
-                                        {tr('🖼️ Dari Galeri', '🖼️ From Gallery')}
+                                        {tr('Dari Galeri', 'From Gallery')}
                                     </button>
                                     <button
                                         type="button"
                                         disabled={compressingPhoto || submitting}
                                         onClick={handleSkipPhoto}
                                         style={{
-                                            padding: '10px 10px',
+                                            padding: '10px 6px',
+                                            minHeight: 42,
                                             borderRadius: 12,
                                             border: photoMode === 'skip' ? `1.5px solid ${MAROON}` : `1px solid ${BORDER}`,
                                             background: photoMode === 'skip' ? 'rgba(98,33,40,0.08)' : CARD,
                                             color: WOOD,
-                                            fontSize: 12,
+                                            fontSize: 11.5,
                                             fontWeight: 700,
                                             cursor: 'pointer',
+                                            whiteSpace: 'nowrap',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
                                         }}
                                     >
-                                        {tr('✨ Lewati Dulu', '✨ Skip for Now')}
+                                        {tr('Lewati Dulu', 'Skip for Now')}
                                     </button>
                                 </div>
                             </div>
@@ -616,7 +630,7 @@ export default function ClubLandingPage() {
                                     boxShadow: '0 6px 18px rgba(98, 33, 40, 0.24)',
                                 }}
                             >
-                                {submitting ? tr('Membuat Kartumu...', 'Creating Your Card...') : tr('Buat Member Card Saya →', 'Create My Member Card →')}
+                                {submitting ? tr('Membuat Kartumu...', 'Creating Your Card...') : tr('Daftar Member →', 'Join Member →')}
                             </button>
 
                             <div style={{ textAlign: 'center', fontSize: 12.5, color: TEXT_MUTED }}>
@@ -633,7 +647,7 @@ export default function ClubLandingPage() {
                                     {tr('BELUM AKTIF — MENUNGGU PEMBAYARAN', 'NOT ACTIVE YET — PENDING PAYMENT')}
                                 </div>
                                 <h2 style={{ fontSize: 22, fontWeight: 800, color: WOOD, margin: '0 0 4px' }}>
-                                    {tr('Pratinjau Kartumu Sudah Siap!', 'Your Card Preview Is Ready!')}
+                                    {tr('Kartumu Sudah Siap!', 'Your Card Is Ready!')}
                                 </h2>
                                 <p style={{ fontSize: 13, color: TEXT_MUTED, margin: 0, lineHeight: 1.5 }}>
                                     {tr(

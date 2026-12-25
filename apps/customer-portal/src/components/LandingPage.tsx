@@ -50,10 +50,10 @@ export default function LandingPage({ photos, fontClassName }: LandingPageProps)
                     className={styles.brand}
                 />
                 <h1 className={styles.title}>
-                    {tr('Rasakan Serunya', 'Experience the Fun')}<br />{tr('Foto Sendiri di Méra!', 'All by Yourself!')}
+                    {tr('', 'Experience the Fun')}<br />{tr('Self Photo Studio', 'All by Yourself!')}
                 </h1>
-                <p className={styles.tagline}>{tr('Self Photo Studio Terbaik di Mojokerto', 'Finest Self Photo Studio in Town')}</p>
-                <p className={styles.subTagline}>{tr('Ruang Bebas untuk Jadi Dirimu Sendiri!', 'Give You a Space to Be Real You!')}</p>
+                <p className={styles.tagline}>{tr('', 'Finest Self Photo Studio in Town')}</p>
+                <p className={styles.subTagline}>{tr('', '')}</p>
                 <Link href="/booking" className={styles.cta}>{tr('Booking Sekarang!', 'Book Now!')}</Link>
             </div>
 

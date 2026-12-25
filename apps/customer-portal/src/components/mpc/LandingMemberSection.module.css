@@ -1,94 +1,71 @@
-@import url('https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&display=swap');
-
 .sectionWrap {
     width: 100%;
     max-width: 520px;
-    margin: 32px auto 16px;
-    padding: 0 14px;
+    margin: 28px auto 12px;
+    padding: 0 16px;
     box-sizing: border-box;
+    container: member-promo / inline-size;
 }
 
-.editorialSheet {
-    position: relative;
-    border-radius: 28px;
-    overflow: hidden;
-    background:
-        radial-gradient(circle at 18% 12%, rgba(132, 42, 50, 0.45) 0%, transparent 48%),
-        radial-gradient(circle at 86% 80%, rgba(36, 10, 13, 0.68) 0%, transparent 55%),
-        linear-gradient(165deg, #581A20 0%, #481419 50%, #3B1014 100%);
-    color: #FAF6F0;
-    padding: 34px 20px 30px;
-    box-shadow: 0 22px 50px rgba(46, 14, 18, 0.34);
-    border: 1px solid rgba(250, 246, 240, 0.12);
-}
-
-.editorialSheet::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 0);
-    background-size: 10px 10px;
-    pointer-events: none;
-    opacity: 0.65;
-}
-
-.inner {
-    position: relative;
-    z-index: 2;
+.card {
+    background: #FFFDFB;
+    border: 1px solid rgba(98, 33, 40, 0.12);
+    border-radius: 24px;
+    padding: 26px 20px 24px;
+    box-shadow: 0 14px 36px rgba(46, 27, 31, 0.08);
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: 20px;
+    gap: 18px;
+    color: #2E1B1F;
+}
+
+/* Header */
+.header {
     text-align: center;
-}
-
-/* Hero */
-.heroHeader {
     display: flex;
     flex-direction: column;
     align-items: center;
-    width: 100%;
+    gap: 6px;
 }
 
 .kicker {
-    font-family: 'Space Mono', ui-monospace, Menlo, monospace;
+    display: inline-block;
     font-size: 10.5px;
-    letter-spacing: 0.24em;
+    font-weight: 800;
+    letter-spacing: 0.14em;
     text-transform: uppercase;
-    color: rgba(250, 246, 240, 0.8);
-    margin-bottom: 8px;
+    color: #622128;
+    background: rgba(98, 33, 40, 0.08);
+    padding: 4px 11px;
+    border-radius: 999px;
 }
 
-.meraLogo {
-    width: 136px;
-    height: auto;
-    display: block;
-    margin: 0 auto 4px;
-}
-
-.heroSerif {
-    margin: 0;
+.title {
+    margin: 2px 0 0;
     font-family: 'Times New Roman Condensed', 'Times New Roman', Georgia, serif;
-    font-size: clamp(28px, 6.5vw, 36px);
-    font-weight: 400;
+    font-style: italic;
+    font-weight: 700;
+    font-size: clamp(1.65rem, 5.5vw, 2.05rem);
+    line-height: 1.08;
     letter-spacing: -0.02em;
-    color: #FFFFFF;
-    line-height: 1.05;
+    color: #622128;
+    text-wrap: balance;
 }
 
-.heroTagline {
-    margin: 8px 0 0;
-    font-family: 'Space Mono', ui-monospace, Menlo, monospace;
-    font-size: 11px;
-    color: #F5D08A;
+.tagline {
+    margin: 0;
+    max-width: 34ch;
+    font-size: 0.875rem;
     line-height: 1.45;
+    color: #5C474B;
+    text-wrap: pretty;
 }
 
-/* Fanned 4-Card Showcase */
-.fanStage {
+/* Fanned 4-Card Showcase (borderless, unclipped for hover lift) */
+.stage {
     position: relative;
     height: 184px;
-    margin: 18px auto 0;
+    margin: 4px auto 0;
     width: 100%;
     max-width: 420px;
 }
@@ -99,10 +76,12 @@
     aspect-ratio: 1011 / 639;
     border-radius: 9px;
     overflow: hidden;
-    box-shadow: 0 14px 28px rgba(0, 0, 0, 0.42);
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    box-shadow: 0 14px 28px rgba(44, 24, 16, 0.24);
+    border: none;
     background: #1C1817;
+    cursor: pointer;
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease;
+    will-change: transform;
 }
 
 .fanCard img {
@@ -117,187 +96,183 @@
 .fanCard3 { right: 14%; top: 6px; transform: rotate(5deg);  z-index: 3; }
 .fanCard4 { right: 0%; top: 50px; transform: rotate(2deg);  z-index: 4; }
 
-.fanCard:hover {
+.fanCard:hover,
+.fanCard:active {
     transform: translateY(-10px) scale(1.05) rotate(0deg);
+    box-shadow: 0 20px 36px rgba(44, 24, 16, 0.34);
     z-index: 10;
 }
 
-/* Price Tag Row */
-.priceBadgeRow {
+/* Price Anchor */
+.priceBar {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 12px;
-    flex-wrap: wrap;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: #FAF5F0;
+    border: 1px solid rgba(98, 33, 40, 0.12);
 }
 
-.priceTag {
+.priceMain {
     display: inline-flex;
     align-items: baseline;
-    gap: 6px;
-    background: #B91C24;
-    color: #FFFFFF;
-    padding: 7px 14px;
-    border-radius: 7px;
-    transform: rotate(-2.5deg);
-    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.32);
-    border: 1px solid rgba(255, 255, 255, 0.2);
+    gap: 5px;
 }
 
-.priceTagBig {
-    font-size: 20px;
-    font-weight: 900;
+.priceAmount {
+    font-size: 1.3rem;
+    font-weight: 800;
     letter-spacing: -0.02em;
-}
-
-.priceTagSub {
-    font-family: 'Space Mono', ui-monospace, Menlo, monospace;
-    font-size: 10px;
-    letter-spacing: 0.06em;
-    opacity: 0.92;
-}
-
-.renewPill {
-    font-family: 'Space Mono', ui-monospace, Menlo, monospace;
-    font-size: 10.5px;
-    color: rgba(250, 246, 240, 0.84);
-}
-
-/* 3 Scannable Benefit Hooks */
-.hookStack {
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
-    text-align: left;
-}
-
-.paperHook {
-    background: #F7F3EC;
-    color: #1D1A18;
-    border-radius: 12px;
-    padding: 13px 15px;
-    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.26);
-    display: flex;
-    align-items: center;
-    gap: 12px;
-}
-
-.hookMetric {
-    font-family: 'Times New Roman Condensed', 'Times New Roman', Georgia, serif;
-    font-size: 22px;
-    font-weight: 700;
     color: #622128;
     line-height: 1;
-    white-space: nowrap;
-    min-width: 78px;
-    text-align: center;
-    padding-right: 10px;
-    border-right: 1px solid rgba(98, 33, 40, 0.2);
 }
 
-.hookCopy {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+.pricePeriod {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #6B5559;
 }
 
-.hookTitle {
-    font-family: 'Space Mono', ui-monospace, Menlo, monospace;
-    font-size: 11.5px;
-    font-weight: 700;
-    color: #2C1810;
-    line-height: 1.3;
-}
-
-.hookSub {
-    font-size: 11px;
-    color: #5C4F4A;
-    line-height: 1.35;
-}
-
-.darkHookGrid {
+/* 3 Scannable Benefits */
+.benefitList {
+    margin: 0;
+    padding: 0;
+    list-style: none;
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 9px;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 10px;
 }
 
-.darkHook {
-    background: rgba(255, 255, 255, 0.07);
-    border: 1px solid rgba(250, 246, 240, 0.18);
-    border-radius: 12px;
-    padding: 12px 13px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
+.benefitItem {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    align-items: center;
+    font-size: 0.84rem;
+    line-height: 1.35;
+    color: #3B282C;
+    text-wrap: pretty;
 }
 
-.darkHookBadge {
-    font-family: 'Space Mono', ui-monospace, Menlo, monospace;
-    font-size: 10.5px;
-    font-weight: 700;
-    color: #F5D08A;
-    letter-spacing: 0.03em;
+.benefitBadge {
+    box-sizing: border-box;
+    white-space: nowrap;
+    text-align: center;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    color: #622128;
+    background: rgba(98, 33, 40, 0.08);
+    padding: 5px 10px;
+    border-radius: 8px;
 }
 
-.darkHookText {
-    font-size: 11.5px;
-    color: rgba(250, 246, 240, 0.9);
-    line-height: 1.4;
+.benefitText {
+    min-inline-size: 0;
+    overflow-wrap: break-word;
 }
 
-.microPerk {
-    font-family: 'Space Mono', ui-monospace, Menlo, monospace;
-    font-size: 10.5px;
-    color: rgba(250, 246, 240, 0.8);
-    line-height: 1.45;
-    margin-top: 2px;
-}
-
-/* CTAs */
-.ctaWrap {
+/* Conversion CTAs */
+.actions {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 10px;
-    width: 100%;
-    margin-top: 2px;
+    gap: 6px;
+    padding-top: 2px;
 }
 
 .primaryCta {
     width: 100%;
-    max-width: 320px;
+    min-block-size: 48px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
-    padding: 14px 24px;
+    padding: 12px 22px;
     border-radius: 999px;
-    background: #FAF6F0;
-    color: #52181E;
-    font-family: 'Space Mono', ui-monospace, Menlo, monospace;
-    font-size: 13px;
+    background: #622128;
+    color: #FFFFFF;
+    font-size: 0.94rem;
     font-weight: 700;
+    letter-spacing: 0.01em;
     text-decoration: none;
-    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.34);
-    transition: transform 160ms ease, box-shadow 160ms ease;
+    box-shadow: 0 10px 24px rgba(98, 33, 40, 0.28);
+    box-sizing: border-box;
+    transition: background-color 150ms ease, box-shadow 150ms ease;
 }
 
 .primaryCta:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.44);
+    background: #4E1A20;
+    box-shadow: 0 12px 28px rgba(98, 33, 40, 0.36);
+}
+
+.primaryCta:focus-visible {
+    outline: 3px solid #622128;
+    outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .primaryCta {
+        transition: transform 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+    }
+
+    .primaryCta:hover {
+        transform: translateY(-1px);
+    }
 }
 
 .secondaryLink {
-    font-family: 'Space Mono', ui-monospace, Menlo, monospace;
-    font-size: 11px;
-    color: #F5D08A;
+    min-block-size: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px 10px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #622128;
     text-decoration: underline;
     text-underline-offset: 3px;
+    text-decoration-color: rgba(98, 33, 40, 0.35);
+    border-radius: 8px;
+    transition: color 150ms ease, text-decoration-color 150ms ease;
 }
 
-@media (max-width: 420px) {
-    .editorialSheet { padding: 28px 16px 26px; }
-    .fanStage { height: 156px; }
-    .darkHookGrid { grid-template-columns: 1fr; }
+.secondaryLink:hover {
+    color: #4E1A20;
+    text-decoration-color: #4E1A20;
+}
+
+.secondaryLink:focus-visible {
+    outline: 3px solid #622128;
+    outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+    .secondaryLink {
+        min-block-size: 44px;
+    }
+}
+
+@container member-promo (inline-size >= 26rem) {
+    .card {
+        padding: 30px 26px 26px;
+    }
+}
+
+@container member-promo (inline-size < 24rem) {
+    .stage {
+        height: 156px;
+    }
+}
+
+@container member-promo (inline-size < 18rem) {
+    .benefitList {
+        grid-template-columns: 1fr;
+    }
+
+    .benefitItem {
+        grid-template-columns: 1fr;
+        gap: 4px;
+    }
 }
