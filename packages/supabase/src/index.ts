@@ -50,6 +50,7 @@ export { hitungHargaBertingkat } from './types/database.types'
 export { calcBookingLineItems } from './types/database.types'
 
 // Méra Member Card business rules & helpers
+export type { MpcCardDesignMeta } from './mpc'
 export {
     MPC_PRICE_NEW,
     MPC_PRICE_RENEWAL,
@@ -57,7 +58,12 @@ export {
     MPC_DURATION_DAYS,
     MPC_HAUSE_STAMP_TARGET,
     MPC_STUDIO_STAMP_TARGET,
+    MPC_HAUSE_MIN_STAMP_1,
+    MPC_HAUSE_MIN_STAMP_2,
     MPC_HAUSE_MIN_WEEKDAY_SPEND,
+    MPC_CARD_DESIGNS,
+    normalizeCardDesign,
+    getCardDesignMeta,
     MPC_IG_DM_URL,
     MERA_MEMBER_STORAGE_BUCKET,
     MERA_CREW_LOCATIONS,

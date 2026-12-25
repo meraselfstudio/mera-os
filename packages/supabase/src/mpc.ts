@@ -4,19 +4,83 @@
 // Méra Member Card Ecosystem v1.0
 // ============================================================================
 
-import type { MpcBenefitType, MpcDayType, MpcMember, MpcMemberStatus } from './types/database.types'
+import type { MpcBenefitType, MpcCardDesign, MpcDayType, MpcMember, MpcMemberStatus } from './types/database.types'
 
 // ── Pricing Constants (IDR) ─────────────────────────────────────────────────
 export const MPC_PRICE_NEW = 50_000
-export const MPC_PRICE_RENEWAL = 35_000
+export const MPC_PRICE_RENEWAL = 40_000
 export const MPC_PRICE_EARLY_RENEWAL = 30_000
 export const MPC_DURATION_DAYS = 90
 export const MPC_HAUSE_STAMP_TARGET = 10
 export const MPC_STUDIO_STAMP_TARGET = 5
-export const MPC_HAUSE_MIN_WEEKDAY_SPEND = 50_000
+export const MPC_HAUSE_MIN_STAMP_1 = 50_000
+export const MPC_HAUSE_MIN_STAMP_2 = 150_000
+export const MPC_HAUSE_MIN_WEEKDAY_SPEND = MPC_HAUSE_MIN_STAMP_1
 export const MPC_IG_DM_URL = 'https://ig.me/m/meraselfstudio'
 export const MERA_MEMBER_STORAGE_BUCKET = 'mera-member-avatars'
 export const MERA_CREW_LOCATIONS = ['Crew Méra Self Studio', 'Crew Méra Hause'] as const
+
+export interface MpcCardDesignMeta {
+    id: MpcCardDesign
+    label: string
+    shortLabel: string
+    subtitle: string
+    templatePath: string
+    isDark: boolean
+    isVintage: boolean
+}
+
+export const MPC_CARD_DESIGNS: MpcCardDesignMeta[] = [
+    {
+        id: 'minimalist_light',
+        label: '1. Minimalist Light',
+        shortLabel: 'Minimalist Light',
+        subtitle: 'Paper White & Black',
+        templatePath: '/card-minimalist-light.png',
+        isDark: false,
+        isVintage: false,
+    },
+    {
+        id: 'minimalist_dark',
+        label: '2. Minimalist Dark',
+        shortLabel: 'Minimalist Dark',
+        subtitle: 'Charcoal & Maroon',
+        templatePath: '/card-minimalist-dark.png',
+        isDark: true,
+        isVintage: false,
+    },
+    {
+        id: 'vintage_light',
+        label: '3. Vintage Light',
+        shortLabel: 'Vintage Light',
+        subtitle: 'Warm Cream & Gradient',
+        templatePath: '/card-vintage-light.png',
+        isDark: false,
+        isVintage: true,
+    },
+    {
+        id: 'vintage_dark',
+        label: '4. Vintage Dark',
+        shortLabel: 'Vintage Dark',
+        subtitle: 'Noir & Gradient',
+        templatePath: '/card-vintage-dark.png',
+        isDark: true,
+        isVintage: true,
+    },
+]
+
+export function normalizeCardDesign(raw?: string | null): MpcCardDesign {
+    if (raw === 'minimalist_dark' || raw === 'vintage_light' || raw === 'vintage_dark') {
+        return raw
+    }
+    if (raw === 'retro') return 'vintage_light'
+    return 'minimalist_light'
+}
+
+export function getCardDesignMeta(raw?: string | null): MpcCardDesignMeta {
+    const id = normalizeCardDesign(raw)
+    return MPC_CARD_DESIGNS.find(d => d.id === id) ?? MPC_CARD_DESIGNS[0]
+}
 
 // ── WIB (UTC+7) Date Helpers ────────────────────────────────────────────────
 const WIB_OFFSET_MS = 7 * 60 * 60 * 1000
@@ -59,20 +123,27 @@ export function getDailyBenefitDayType(dateStr?: string | null): MpcDayType {
 }
 
 /**
- * Méra Self Studio Stamp Earning rule (PRD v2.1 — unified with Hause & Daily Benefits):
- * Weekday = Senin–Kamis (1..4) → +2 Stamp
- * Weekend = Jumat–Minggu (5, 6, 0) → +1 Stamp
+ * Méra Self Studio Stamp Earning rule (v3.0):
+ * 1 Stamp per photo session (Weekday & Weekend).
  */
 export function getStudioStampDayType(dateStr?: string | null): MpcDayType {
     return getHauseDayType(dateStr)
 }
 
-export function calculateHauseStamps(dayType: MpcDayType, detectedTotal: number): 1 | 2 {
-    return dayType === 'weekday' && detectedTotal >= MPC_HAUSE_MIN_WEEKDAY_SPEND ? 2 : 1
+/**
+ * Méra Hause Stamp Earning rule (v3.0 — same for Weekday & Weekend):
+ * - Total >= Rp 150.000 (1 struk) → +2 Stamps
+ * - Total >= Rp 50.000  (1 struk) → +1 Stamp
+ * - Below Rp 50.000               →  0 Stamps
+ */
+export function calculateHauseStamps(_dayType: MpcDayType, detectedTotal: number): 0 | 1 | 2 {
+    if (detectedTotal >= MPC_HAUSE_MIN_STAMP_2) return 2
+    if (detectedTotal >= MPC_HAUSE_MIN_STAMP_1) return 1
+    return 0
 }
 
-export function calculateStudioStamps(dateStr?: string | null): 1 | 2 {
-    return getStudioStampDayType(dateStr) === 'weekday' ? 2 : 1
+export function calculateStudioStamps(_dateStr?: string | null): 1 {
+    return 1
 }
 
 /** Extracts clean 1-2 letter monogram initials from a member's full name (first + last word, or first 2 chars for single-word names). */
@@ -207,18 +278,22 @@ export const MPC_BENEFIT_LABELS: Record<MpcBenefitType, string> = {
     weekday_free_print: 'Weekday (Sen–Kam): Free 1 Print',
     weekend_free_print: 'Weekend (Jum–Min): Free 1 Print',
     birthday_treat: 'Birthday Treat (H-3 s/d H+3)',
-    special_event_treat: 'Special Event Treat',
-    review_follow_print: 'Extra Reward: Free 1 Cetak (Review + Follow)',
+    special_event_treat: 'Special Event: Diskon Sewa Photobooth Méra',
+    review_follow_print: 'Extra Reward (Legacy)',
     hause_stamp_add: 'Tambah Stamp Méra Hause',
     hause_stamp_remove: 'Hapus / Koreksi Stamp Méra Hause',
     studio_stamp_add: 'Tambah Stamp Méra Self Studio',
     studio_stamp_remove: 'Hapus / Koreksi Stamp Méra Self Studio',
-    hause_milestone_5_weekday_drink: 'Milestone Hause #5: Free 1 Minuman Weekday',
-    hause_milestone_10: 'Milestone Hause #10: Free Sesi + Minuman + Merch + VIP',
-    studio_milestone_3: 'Milestone Studio #3: Free 1 Sesi Foto Reguler',
-    studio_milestone_5: 'Milestone Studio #5: Free Sesi + Minuman + Merch + VIP',
+    hause_milestone_5_weekday_drink: 'Milestone Hause #5 (Legacy)',
+    hause_milestone_10: 'Milestone Kafe #10: Free Sesi Foto + Free Produk Méra Hause',
+    studio_milestone_3: 'Milestone Studio #3 (Legacy)',
+    studio_milestone_5: 'Milestone Studio #5: Free Sesi Foto + Free Produk Méra Hause',
+    carry_hause_milestone_10: 'Milestone Kafe #10 (Periode Sebelumnya): Free Sesi + Free Produk Hause',
+    carry_studio_milestone_5: 'Milestone Studio #5 (Periode Sebelumnya): Free Sesi + Free Produk Hause',
+    full_collection_vip_merch: 'Full Collection (5+10): Merch Eksklusif Méra + Badge VIP',
     membership_early_renewal_30k: 'Early Renewal (+90 Hari — Rp 30.000)',
-    membership_renewal_35k: 'Standard Renewal (+90 Hari — Rp 35.000)',
+    membership_renewal_35k: 'Standard Renewal (+90 Hari — Rp 35.000 Legacy)',
+    membership_renewal_40k: 'Standard Renewal (+90 Hari — Rp 40.000)',
 }
 
 export function buildRegistrationDmTemplate(member: Pick<MpcMember, 'full_name' | 'instagram_handle' | 'member_code'>): string {
@@ -263,7 +338,7 @@ export function buildRenewalReminderDmTemplate(
         '',
         `Masa aktif kartu kamu (${member.member_code}) tersisa ${daysText} (berakhir ${formatMpcDateId(member.valid_until)}).`,
         '',
-        'Perpanjang sekarang sebelum masa berlaku habis hanya Rp 30.000 untuk 90 hari berikutnya! (Perpanjangan setelah expired: Rp 35.000).',
+        'Perpanjang sekarang sebelum masa berlaku habis hanya Rp 30.000 untuk 90 hari berikutnya! (Perpanjangan setelah expired: Rp 40.000). Sisa stamp dari periode sebelumnya tetap berlaku & dapat diteruskan!',
         '',
         `Cek status & stamp kamu di: ${portalOrigin}/member/login`,
         'Balas DM ini jika ingin perpanjang ya!',

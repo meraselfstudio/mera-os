@@ -15,6 +15,7 @@ import {
     MERA_MEMBER_STORAGE_BUCKET,
     MPC_BENEFIT_LABELS,
     MPC_IG_DM_URL,
+    normalizeCardDesign,
     type MpcMember,
     type MpcRedemption,
     type MpcStampClaim,
@@ -28,6 +29,7 @@ import {
 import MeraDigitalMemberCard from './MeraDigitalMemberCard'
 import PhysicalStampCard from './PhysicalStampCard'
 import AvatarAdjustModal from './AvatarAdjustModal'
+import MemberGuideSection from './MemberGuideSection'
 import { useLanguage } from '@/lib/i18n'
 
 const BG = '#FAF8F5'
@@ -270,7 +272,7 @@ export default function ClubDashboardPage() {
                 receipt_date: ocrResult.receiptDate,
                 detected_total: ocrResult.detectedTotal,
                 day_type: ocrResult.dayType,
-                calculated_stamps: ocrResult.calculatedStamps,
+                calculated_stamps: ocrResult.calculatedStamps === 2 ? 2 : 1,
                 ocr_status: ocrResult.ocrStatus,
                 approval_status: 'pending',
             })
@@ -494,7 +496,7 @@ export default function ClubDashboardPage() {
                     {adjustPhotoSrc && (
                         <AvatarAdjustModal
                             photoSrc={adjustPhotoSrc}
-                            cardDesign={member.card_design ?? 'identification'}
+                            cardDesign={normalizeCardDesign(member.card_design)}
                             saving={updatingAvatar}
                             onCancel={handleCloseAdjustModal}
                             onSave={handleSaveAdjustedAvatar}
@@ -579,8 +581,8 @@ export default function ClubDashboardPage() {
                             </h2>
                             <p style={{ fontSize: 13, color: TEXT_MUTED, margin: '4px 0 0' }}>
                                 {tr(
-                                    'Foto struk FreeKasir hari ini. OCR berjalan langsung di HP kamu (maks. 1x klaim/hari).',
-                                    "Snap today's FreeKasir receipt. OCR runs right on your phone (max 1 claim/day).",
+                                    'Foto struk FreeKasir hari ini (min. Rp 50.000 = +1 Stamp, min. Rp 150.000 = +2 Stamp, berlaku tiap hari, maks. 1x klaim/hari).',
+                                    "Snap today's FreeKasir receipt (min. Rp 50.000 = +1 Stamp, min. Rp 150.000 = +2 Stamps, daily, max 1 claim/day).",
                                 )}
                             </p>
                         </div>
@@ -667,8 +669,10 @@ export default function ClubDashboardPage() {
                                             <div>Tanggal: <strong>{ocrResult.receiptDate}</strong> ({ocrResult.dayType.toUpperCase()})</div>
                                             <div>No. Struk: <strong>{ocrResult.detectedReceiptNumber ?? 'Tidak terbaca (cek manual)'}</strong></div>
                                             <div>Total Terbaca: <strong>Rp {ocrResult.detectedTotal.toLocaleString('id-ID')}</strong></div>
-                                            <div style={{ color: MAROON, fontWeight: 700 }}>
-                                                Estimasi Perolehan: +{ocrResult.calculatedStamps} Stamp Hause
+                                            <div style={{ color: ocrResult.calculatedStamps === 0 ? '#B91C1C' : MAROON, fontWeight: 700 }}>
+                                                {ocrResult.calculatedStamps === 0
+                                                    ? 'Belum memenuhi min. Rp 50.000 (akan dicek manual kru jika dikirim)'
+                                                    : `Estimasi Perolehan: +${ocrResult.calculatedStamps} Stamp Hause`}
                                             </div>
 
                                             {ocrResult.warnings.length > 0 && (
@@ -812,6 +816,9 @@ export default function ClubDashboardPage() {
                         </div>
                     </section>
                 )}
+
+                {/* Collapsible Customer Guide, T&C & FAQ */}
+                <MemberGuideSection defaultOpen={false} />
             </main>
         </div>
     )

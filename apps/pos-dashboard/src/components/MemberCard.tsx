@@ -2,10 +2,9 @@ import React, { useState } from 'react'
 import QRCode from 'react-qr-code'
 import {
     formatMpcDateSlash,
+    getCardDesignMeta,
     getDaysRemaining,
     getEffectiveMemberStatus,
-    getMemberInitials,
-    getMemberInitialsGradient,
     isBirthdayTreatEligible,
     isExpiringSoon,
     MPC_HAUSE_STAMP_TARGET,
@@ -37,8 +36,11 @@ export default function MemberCard({
     const daysLeft = getDaysRemaining(member.valid_until)
     const expiringSoon = isExpiringSoon(member, 7)
     const bday = isBirthdayTreatEligible(member.birth_date)
-    const design = member.card_design ?? 'identification'
-    const isRetro = design === 'retro'
+    const designMeta = getCardDesignMeta(member.card_design)
+    const isVintage = designMeta.isVintage
+    const isDark = designMeta.isDark
+    const inkColor = isDark ? '#FAF8F5' : isVintage ? '#272320' : '#111111'
+    const qrFgColor = isDark ? '#FAF8F5' : isVintage ? '#1B1917' : '#111111'
 
     const dobFormatted = /^\d{4}-\d{2}-\d{2}$/.test(member.birth_date)
         ? `${member.birth_date.slice(8, 10)}/${member.birth_date.slice(5, 7)}/${member.birth_date.slice(0, 4)}`
@@ -46,8 +48,6 @@ export default function MemberCard({
     const validFormatted =
         member.valid_until && st !== 'pending_payment' ? formatMpcDateSlash(member.valid_until) : 'PENDING'
     const cardUrl = `https://meraselfstudio.com/member/card/${member.member_code}`
-    const initials = getMemberInitials(member.full_name)
-    const initialsGradient = getMemberInitialsGradient(member.full_name)
 
     const statusBadge =
         st === 'active'
@@ -73,7 +73,7 @@ export default function MemberCard({
 
     return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {isRetro && (
+            {isVintage && (
                 <style>{`
                     @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap');
                 `}</style>
@@ -109,7 +109,7 @@ export default function MemberCard({
                             className={`mpc-card-face${member.has_vip_badge ? ' mpc-card-vip' : ''}`}
                             style={{
                                 transform: 'rotateY(0deg)',
-                                background: isRetro ? '#F4EFE5' : '#F0EFEA',
+                                background: isDark ? '#1A1818' : isVintage ? '#F4EFE5' : '#F0EFEA',
                                 border: selected
                                     ? '2px solid #F5D08A'
                                     : st === 'pending_payment'
@@ -118,10 +118,10 @@ export default function MemberCard({
                                 filter: st === 'pending_payment' ? 'saturate(0.75) opacity(0.95)' : 'none',
                             }}
                         >
-                            {/* Exact Original Card Template Artwork */}
+                            {/* Exact Card Template Artwork */}
                             <img
-                                src={isRetro ? '/card-template-2.png' : '/card-template-1.png'}
-                                alt="Méra Member Card"
+                                src={designMeta.templatePath}
+                                alt={`Méra Member Card — ${designMeta.shortLabel}`}
                                 style={{
                                     position: 'absolute',
                                     inset: 0,
@@ -142,63 +142,49 @@ export default function MemberCard({
                                 }}
                             />
 
-                            {isRetro ? (
-                                /* ── TEMPLATE 2 (2. Vintage) ── */
-                                <>
-                                    <div style={{ position: 'absolute', left: '6.6%', top: '11.9%', width: '33.0%', height: '67.4%', borderRadius: '0.4cqw', overflow: 'hidden' }}>
-                                        {member.avatar_url ? (
-                                            <img src={member.avatar_url} alt={member.full_name} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
-                                        ) : (
-                                            <div style={{ width: '100%', height: '100%', background: initialsGradient, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '11cqw', letterSpacing: '0.06em', color: '#FAF7F4' }}>
-                                                {initials}
-                                            </div>
-                                        )}
-                                    </div>
+                            {/* Unified Left Portrait Avatar Box — only overlaid when photo exists; otherwise shows PDF template's built-in person icon */}
+                            {member.avatar_url && (
+                                <div style={{ position: 'absolute', left: '4.5%', top: '21.0%', width: '32.8%', height: '67.4%', borderRadius: '2.2cqw', overflow: 'hidden' }}>
+                                    <img src={member.avatar_url} alt={member.full_name} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                                </div>
+                            )}
 
-                                    <div style={{ position: 'absolute', left: '44.5%', top: '35.2%', width: '49%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '3.1cqw', fontWeight: 700, color: '#272320', textTransform: 'uppercase', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {isVintage ? (
+                                /* ── VINTAGE LIGHT & VINTAGE DARK ── */
+                                <>
+                                    <div style={{ position: 'absolute', left: '44.8%', top: '28.0%', width: '49%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '2.9cqw', fontWeight: 700, color: inkColor, textTransform: 'uppercase', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                         {member.full_name}
                                     </div>
-                                    <div style={{ position: 'absolute', left: '44.5%', top: '45.1%', width: '49%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '3.0cqw', fontWeight: 700, color: '#272320', textTransform: 'uppercase', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    <div style={{ position: 'absolute', left: '44.8%', top: '37.8%', width: '49%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '2.8cqw', fontWeight: 700, color: inkColor, textTransform: 'uppercase', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                         @{member.instagram_handle}
                                     </div>
-                                    <div style={{ position: 'absolute', left: '44.5%', top: '54.9%', width: '34%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '3.0cqw', fontWeight: 700, color: '#272320', lineHeight: 1.15, whiteSpace: 'nowrap' }}>
+                                    <div style={{ position: 'absolute', left: '44.8%', top: '47.6%', width: '36%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '2.8cqw', fontWeight: 700, color: inkColor, lineHeight: 1.15, whiteSpace: 'nowrap' }}>
                                         {dobFormatted}
                                     </div>
-                                    <div style={{ position: 'absolute', left: '6.6%', top: '88.5%', width: '34%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '2.8cqw', fontWeight: 700, color: st === 'pending_payment' ? '#B45309' : '#272320', lineHeight: 1.15, whiteSpace: 'nowrap' }}>
+                                    <div style={{ position: 'absolute', left: '19.5%', top: '92.4%', width: '28%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '2.4cqw', fontWeight: 700, color: st === 'pending_payment' ? '#F59E0B' : inkColor, lineHeight: 1.15, whiteSpace: 'nowrap' }}>
                                         {validFormatted}
                                     </div>
-                                    <div style={{ position: 'absolute', left: '82.0%', top: '70.1%', width: '11.1%', aspectRatio: '1 / 1' }}>
-                                        <QRCode value={cardUrl} size={128} style={{ width: '100%', height: '100%', display: 'block' }} bgColor="transparent" fgColor="#1B1917" />
+                                    <div style={{ position: 'absolute', left: '82.6%', top: '72.2%', width: '10.6%', aspectRatio: '1 / 1' }}>
+                                        <QRCode value={cardUrl} size={128} style={{ width: '100%', height: '100%', display: 'block' }} bgColor="transparent" fgColor={qrFgColor} />
                                     </div>
                                 </>
                             ) : (
-                                /* ── TEMPLATE 1 (1. Minimalist) ── */
+                                /* ── MINIMALIST LIGHT & MINIMALIST DARK ── */
                                 <>
-                                    <div style={{ position: 'absolute', left: '6.9%', top: '10.4%', width: '27.7%', height: '48.8%', borderRadius: '2.0cqw', overflow: 'hidden' }}>
-                                        {member.avatar_url ? (
-                                            <img src={member.avatar_url} alt={member.full_name} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
-                                        ) : (
-                                            <div style={{ width: '100%', height: '100%', background: initialsGradient, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '10cqw', letterSpacing: '0.06em', color: '#FAF7F4' }}>
-                                                {initials}
-                                            </div>
-                                        )}
-                                    </div>
-
-                                    <div style={{ position: 'absolute', left: '15.2%', top: '71.5%', width: '11.1%', aspectRatio: '1 / 1' }}>
-                                        <QRCode value={cardUrl} size={128} style={{ width: '100%', height: '100%', display: 'block' }} bgColor="transparent" fgColor="#111111" />
-                                    </div>
-
-                                    <div style={{ position: 'absolute', left: '38.4%', top: '27.0%', width: '47.6%', fontSize: '2.85cqw', fontWeight: 700, color: '#111111', textAlign: 'left', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    <div style={{ position: 'absolute', left: '48.8%', top: '22.4%', width: '46%', fontSize: '2.75cqw', fontWeight: 700, color: inkColor, textAlign: 'left', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                         {member.full_name}
                                     </div>
-                                    <div style={{ position: 'absolute', left: '38.4%', top: '41.0%', width: '47.6%', fontSize: '2.85cqw', fontWeight: 700, color: '#111111', textAlign: 'left', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    <div style={{ position: 'absolute', left: '53.0%', top: '28.8%', width: '42%', fontSize: '2.75cqw', fontWeight: 700, color: inkColor, textAlign: 'left', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                         @{member.instagram_handle}
                                     </div>
-                                    <div style={{ position: 'absolute', left: '38.4%', top: '54.8%', width: '47.6%', fontSize: '2.85cqw', fontWeight: 700, color: '#111111', textAlign: 'left', lineHeight: 1.15, whiteSpace: 'nowrap' }}>
+                                    <div style={{ position: 'absolute', left: '55.0%', top: '35.2%', width: '40%', fontSize: '2.75cqw', fontWeight: 700, color: inkColor, textAlign: 'left', lineHeight: 1.15, whiteSpace: 'nowrap' }}>
                                         {dobFormatted}
                                     </div>
-                                    <div style={{ position: 'absolute', left: '38.4%', top: '68.6%', width: '47.6%', fontSize: '2.85cqw', fontWeight: 700, color: st === 'pending_payment' ? '#B45309' : '#111111', textAlign: 'left', lineHeight: 1.15, whiteSpace: 'nowrap' }}>
+                                    <div style={{ position: 'absolute', left: '51.5%', top: '55.1%', width: '24%', fontSize: '2.25cqw', fontWeight: 700, color: st === 'pending_payment' ? '#F59E0B' : inkColor, textAlign: 'left', lineHeight: 1.15, whiteSpace: 'nowrap' }}>
                                         {validFormatted}
+                                    </div>
+                                    <div style={{ position: 'absolute', left: '84.5%', top: '68.6%', width: '11.2%', aspectRatio: '1 / 1' }}>
+                                        <QRCode value={cardUrl} size={128} style={{ width: '100%', height: '100%', display: 'block' }} bgColor="transparent" fgColor={qrFgColor} />
                                     </div>
                                 </>
                             )}
@@ -238,17 +224,16 @@ export default function MemberCard({
                                             STAMP CARD · MÉRA HAUSE ({member.hause_stamps}/{MPC_HAUSE_STAMP_TARGET})
                                         </span>
                                         <span style={{ fontSize: '2cqw', fontWeight: 700, color: '#B45309' }}>
-                                            #5 Drink • #10 VIP
+                                            #10 Free Sesi + Produk Hause
                                         </span>
                                     </div>
                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(10, 1fr)', gap: '1.1cqw' }}>
                                         {Array.from({ length: MPC_HAUSE_STAMP_TARGET }, (_, i) => {
                                             const n = i + 1
                                             const filled = n <= member.hause_stamps
-                                            const isM5 = n === 5
                                             const isM10 = n === 10
-                                            const isMilestone = isM5 || isM10
-                                            const claimed = (isM5 && member.hause_5_claimed) || (isM10 && member.hause_10_claimed)
+                                            const isMilestone = isM10
+                                            const claimed = isM10 && member.hause_10_claimed
                                             const rot = STAMP_ROTATIONS[i % STAMP_ROTATIONS.length]
                                             return (
                                                 <div
@@ -278,7 +263,7 @@ export default function MemberCard({
                                                         transform: filled ? `rotate(${rot}deg)` : 'none',
                                                     }}
                                                 >
-                                                    {claimed ? '✓' : filled ? (isM10 ? '★' : isM5 ? '☕' : 'M') : isM5 ? '☕' : isM10 ? '🎁' : n}
+                                                    {claimed ? '✓' : filled ? (isM10 ? '★' : 'M') : isM10 ? '🎁' : n}
                                                 </div>
                                             )
                                         })}
@@ -292,17 +277,16 @@ export default function MemberCard({
                                             STAMP CARD · MÉRA SELF STUDIO ({member.studio_stamps}/{MPC_STUDIO_STAMP_TARGET})
                                         </span>
                                         <span style={{ fontSize: '2cqw', fontWeight: 700, color: '#B45309' }}>
-                                            #3 Free Shoot • #5 VIP
+                                            #5 Free Sesi + Produk Hause
                                         </span>
                                     </div>
                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '2.5cqw', padding: '0 4cqw' }}>
                                         {Array.from({ length: MPC_STUDIO_STAMP_TARGET }, (_, i) => {
                                             const n = i + 1
                                             const filled = n <= member.studio_stamps
-                                            const isM3 = n === 3
                                             const isM5 = n === 5
-                                            const isMilestone = isM3 || isM5
-                                            const claimed = (isM3 && member.studio_3_claimed) || (isM5 && member.studio_5_claimed)
+                                            const isMilestone = isM5
+                                            const claimed = isM5 && member.studio_5_claimed
                                             const rot = STAMP_ROTATIONS[(i + 3) % STAMP_ROTATIONS.length]
                                             return (
                                                 <div
@@ -332,7 +316,7 @@ export default function MemberCard({
                                                     }}
                                                 >
                                                     <span style={{ fontSize: '3.2cqw', fontWeight: 900, lineHeight: 1 }}>
-                                                        {claimed ? '✓' : filled ? (isM5 ? '★' : isM3 ? '📸' : 'M') : isM3 ? '📸' : isM5 ? '🎁' : n}
+                                                        {claimed ? '✓' : filled ? (isM5 ? '★' : 'M') : isM5 ? '🎁' : n}
                                                     </span>
                                                     {filled && !claimed && (
                                                         <span style={{ fontSize: '1.6cqw', fontWeight: 800, letterSpacing: '0.06em', marginTop: 1 }}>

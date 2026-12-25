@@ -7,9 +7,13 @@
         "build": "vite build",
         "preview": "vite preview",
         "lint": "eslint src --ext .ts,.tsx",
-        "type-check": "tsc --noEmit"
+        "type-check": "tsc --noEmit",
+        "cap:sync": "cap sync android",
+        "android:apk:debug": "cd android && ./gradlew assembleDebug",
+        "android:apk:release": "cd android && ./gradlew assembleRelease"
     },
     "dependencies": {
+        "@capacitor/core": "^9.2.1",
         "@mera/supabase": "workspace:*",
         "@mera/ui": "workspace:*",
         "@supabase/supabase-js": "^2.47.10",
@@ -26,6 +30,8 @@
         "zustand": "^4.5.5"
     },
     "devDependencies": {
+        "@capacitor/android": "^9.2.1",
+        "@capacitor/cli": "^9.2.1",
         "@mera/config": "workspace:*",
         "@types/react": "^19.0.0",
         "@types/react-dom": "^19.0.0",

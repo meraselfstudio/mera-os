@@ -29,7 +29,8 @@ import {
   Copy,
   Check,
 } from 'lucide-react'
-import { supabase } from '@mera/supabase'
+import { createPOSClient } from '@mera/supabase'
+const supabase = createPOSClient()
 import type {
   CafeCategory,
   CafeProduct,
@@ -44,6 +45,7 @@ import { bluetoothPrinter, type BluetoothPrinterState, type CafeRecapPrintData }
 import { CafeCheckoutModal } from './CafeCheckoutModal'
 import { CafeReceipt } from './CafeReceipt'
 import { CafeClosingReceipt } from './CafeClosingReceipt'
+import { NativePrinterPickerModal } from './NativePrinterPickerModal'
 
 export interface CafeExpense {
   id: string
@@ -3072,6 +3074,7 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
           </div>
         </div>
       )}
+      <NativePrinterPickerModal btState={btState} onToast={showToast} />
     </div>
   )
 }

@@ -1,0 +1,83 @@
+name: Build Méra POS Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: 'Live URL Vercel POS Dashboard (kosongkan untuk default https://os.meraselfstudio.com)'
+        required: false
+        default: 'https://os.meraselfstudio.com'
+      bundled:
+        description: 'Bundled mode (true = UI di dalam APK, false = Live URL Vercel)'
+        required: false
+        default: 'false'
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/pos-dashboard/android/**'
+      - 'apps/pos-dashboard/capacitor.config.ts'
+      - '.github/workflows/build-pos-apk.yml'
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build POS Dashboard web bundle
+        run: pnpm --filter pos-dashboard build
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_POS_SECRET: ${{ secrets.VITE_POS_SECRET }}
+          VITE_PORTAL_URL: https://meraselfstudio.com
+
+      - name: Sync Capacitor Android
+        working-directory: apps/pos-dashboard
+        run: npx cap sync android
+        env:
+          CAP_SERVER_URL: ${{ github.event.inputs.server_url || 'https://os.meraselfstudio.com' }}
+          CAP_BUNDLED: ${{ github.event.inputs.bundled || 'false' }}
+
+      - name: Build Android APK (Debug — siap langsung install di tablet)
+        working-directory: apps/pos-dashboard/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Rename APK
+        run: |
+          cp apps/pos-dashboard/android/app/build/outputs/apk/debug/app-debug.apk mera-pos-android.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mera-pos-android-apk
+          path: mera-pos-android.apk
+          retention-days: 30

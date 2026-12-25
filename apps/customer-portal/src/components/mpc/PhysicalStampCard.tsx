@@ -26,7 +26,6 @@ const STAMP_ROTATIONS = [-7, 5, -4, 8, -6, 4, -8, 6, -5, 7]
 
 export default function PhysicalStampCard({
     member,
-    todayDayType,
     compact = false,
 }: PhysicalStampCardProps) {
     const { tr } = useLanguage()
@@ -121,25 +120,18 @@ export default function PhysicalStampCard({
                                 {member.hause_stamps} / {MPC_HAUSE_STAMP_TARGET} {tr('Stamp Terkumpul', 'Stamps Collected')}
                             </div>
                         </div>
-                        {todayDayType && (
-                            <span
-                                style={{
-                                    fontSize: 11,
-                                    fontWeight: 700,
-                                    padding: '4px 10px',
-                                    borderRadius: 999,
-                                    background:
-                                        todayDayType === 'weekday'
-                                            ? 'rgba(98, 33, 40, 0.1)'
-                                            : 'rgba(44, 24, 16, 0.07)',
-                                    color: todayDayType === 'weekday' ? MAROON : WOOD,
-                                }}
-                            >
-                                {todayDayType === 'weekday'
-                                    ? tr('Weekday (Sen–Kam): +2 jika ≥50rb', 'Weekday (Mon–Thu): +2 if ≥50k')
-                                    : tr('Weekend (Jum–Min): +1 Stamp', 'Weekend (Fri–Sun): +1 Stamp')}
-                            </span>
-                        )}
+                        <span
+                            style={{
+                                fontSize: 11,
+                                fontWeight: 700,
+                                padding: '4px 10px',
+                                borderRadius: 999,
+                                background: 'rgba(98, 33, 40, 0.1)',
+                                color: MAROON,
+                            }}
+                        >
+                            {tr('Tiap hari: ≥50rb (+1) · ≥150rb (+2)', 'Daily: ≥50k (+1) · ≥150k (+2)')}
+                        </span>
                     </div>
 
                     <div
@@ -152,9 +144,8 @@ export default function PhysicalStampCard({
                         {Array.from({ length: MPC_HAUSE_STAMP_TARGET }, (_, i) => {
                             const n = i + 1
                             const filled = n <= member.hause_stamps
-                            const isM5 = n === 5
                             const isM10 = n === 10
-                            const isMilestone = isM5 || isM10
+                            const isMilestone = isM10
                             const rot = STAMP_ROTATIONS[i % STAMP_ROTATIONS.length]
                             const isFresh = freshHauseFrom !== null && n >= freshHauseFrom && filled
 
@@ -201,7 +192,7 @@ export default function PhysicalStampCard({
                                         {filled ? (
                                             <>
                                                 <span style={{ fontSize: compact ? 14 : 16, fontWeight: 900, lineHeight: 1 }}>
-                                                    {isM10 ? '★' : isM5 ? '☕' : 'M'}
+                                                    {isM10 ? '★' : 'M'}
                                                 </span>
                                                 <span style={{ fontSize: 7.5, fontWeight: 800, letterSpacing: '0.08em', marginTop: 1 }}>
                                                     HAUSE
@@ -209,7 +200,7 @@ export default function PhysicalStampCard({
                                             </>
                                         ) : (
                                             <span style={{ fontSize: compact ? 13 : 14, fontWeight: 800 }}>
-                                                {isM5 ? '☕' : isM10 ? '🎁' : n}
+                                                {isM10 ? '🎁' : n}
                                             </span>
                                         )}
                                     </div>
@@ -218,7 +209,7 @@ export default function PhysicalStampCard({
                                             fontSize: 9,
                                             fontWeight: isMilestone ? 800 : 600,
                                             color: isMilestone
-                                                ? (isM5 && member.hause_5_claimed) || (isM10 && member.hause_10_claimed)
+                                                ? member.hause_10_claimed
                                                     ? '#059669'
                                                     : GOLD
                                                 : TEXT_MUTED,
@@ -226,14 +217,10 @@ export default function PhysicalStampCard({
                                             lineHeight: 1.15,
                                         }}
                                     >
-                                        {isM5
-                                            ? member.hause_5_claimed
-                                                ? 'CLAIMED'
-                                                : 'Free Drink'
-                                            : isM10
+                                        {isM10
                                             ? member.hause_10_claimed
                                                 ? 'CLAIMED'
-                                                : 'VIP + Merch'
+                                                : 'Free Sesi+Hause'
                                             : `#${n}`}
                                     </div>
                                 </div>
@@ -242,8 +229,7 @@ export default function PhysicalStampCard({
                     </div>
 
                     <div style={{ fontSize: 11.5, color: TEXT_MUTED, marginTop: 10, lineHeight: 1.5 }}>
-                        <strong style={{ color: WOOD }}>#5:</strong> {tr('Gratis 1 Minuman Reguler (Weekday Sen–Kam)', 'Free 1 Regular Drink (Weekday Mon–Thu)')} •{' '}
-                        <strong style={{ color: WOOD }}>#10:</strong> {tr('Gratis Sesi Foto + Minuman + Merch + Méra Member VIP', 'Free Photo Session + Drink + Merch + Méra Member VIP')}
+                        <strong style={{ color: WOOD }}>#10:</strong> {tr('Gratis Sesi Foto + Gratis Produk Méra Hause', 'Free Photo Session + Free Méra Hause Product')}
                     </div>
                 </div>
 
@@ -281,7 +267,7 @@ export default function PhysicalStampCard({
                                 color: TEXT_MUTED,
                             }}
                         >
-                            {tr('Weekday (Sen–Kam): +2 · Weekend (Jum–Min): +1', 'Weekday (Mon–Thu): +2 · Weekend (Fri–Sun): +1')}
+                            {tr('+1 Stamp per sesi foto (Tiap hari)', '+1 Stamp per photo session (Daily)')}
                         </span>
                     </div>
 
@@ -295,9 +281,8 @@ export default function PhysicalStampCard({
                         {Array.from({ length: MPC_STUDIO_STAMP_TARGET }, (_, i) => {
                             const n = i + 1
                             const filled = n <= member.studio_stamps
-                            const isM3 = n === 3
                             const isM5 = n === 5
-                            const isMilestone = isM3 || isM5
+                            const isMilestone = isM5
                             const rot = STAMP_ROTATIONS[(i + 3) % STAMP_ROTATIONS.length]
                             const isFresh = freshStudioFrom !== null && n >= freshStudioFrom && filled
 
@@ -343,7 +328,7 @@ export default function PhysicalStampCard({
                                         {filled ? (
                                             <>
                                                 <span style={{ fontSize: compact ? 14 : 16, fontWeight: 900, lineHeight: 1 }}>
-                                                    {isM5 ? '★' : isM3 ? '📸' : 'M'}
+                                                    {isM5 ? '★' : 'M'}
                                                 </span>
                                                 <span style={{ fontSize: 7.5, fontWeight: 800, letterSpacing: '0.08em', marginTop: 1 }}>
                                                     STUDIO
@@ -351,7 +336,7 @@ export default function PhysicalStampCard({
                                             </>
                                         ) : (
                                             <span style={{ fontSize: compact ? 13 : 14, fontWeight: 800 }}>
-                                                {isM3 ? '📸' : isM5 ? '🎁' : n}
+                                                {isM5 ? '🎁' : n}
                                             </span>
                                         )}
                                     </div>
@@ -360,7 +345,7 @@ export default function PhysicalStampCard({
                                             fontSize: 9,
                                             fontWeight: isMilestone ? 800 : 600,
                                             color: isMilestone
-                                                ? (isM3 && member.studio_3_claimed) || (isM5 && member.studio_5_claimed)
+                                                ? member.studio_5_claimed
                                                     ? '#059669'
                                                     : GOLD
                                                 : TEXT_MUTED,
@@ -368,14 +353,10 @@ export default function PhysicalStampCard({
                                             lineHeight: 1.15,
                                         }}
                                     >
-                                        {isM3
-                                            ? member.studio_3_claimed
-                                                ? 'CLAIMED'
-                                                : 'Free Shoot'
-                                            : isM5
+                                        {isM5
                                             ? member.studio_5_claimed
                                                 ? 'CLAIMED'
-                                                : 'VIP + Merch'
+                                                : 'Free Sesi+Hause'
                                             : `#${n}`}
                                     </div>
                                 </div>
@@ -384,9 +365,54 @@ export default function PhysicalStampCard({
                     </div>
 
                     <div style={{ fontSize: 11.5, color: TEXT_MUTED, marginTop: 10, lineHeight: 1.5 }}>
-                        <strong style={{ color: WOOD }}>#3:</strong> {tr('Gratis 1 Sesi Foto Reguler', 'Free 1 Regular Photo Session')} •{' '}
-                        <strong style={{ color: WOOD }}>#5:</strong> {tr('Gratis Sesi Foto + Minuman + Merch + Méra Member VIP', 'Free Photo Session + Drink + Merch + Méra Member VIP')}
+                        <strong style={{ color: WOOD }}>#5:</strong> {tr('Gratis Sesi Foto + Gratis Produk Méra Hause', 'Free Photo Session + Free Méra Hause Product')}
                     </div>
+
+                    {/* Full Collection VIP Bonus */}
+                    <div
+                        style={{
+                            marginTop: 12,
+                            padding: '10px 12px',
+                            borderRadius: 12,
+                            background: 'linear-gradient(135deg, rgba(98,33,40,0.08) 0%, rgba(180,83,9,0.1) 100%)',
+                            border: '1px solid rgba(180,83,9,0.28)',
+                            fontSize: 11.5,
+                            color: WOOD,
+                            lineHeight: 1.45,
+                        }}
+                    >
+                        <strong style={{ color: MAROON }}>★ {tr('Full Collection (5 Studio + 10 Kafe Penuh):', 'Full Collection (5 Studio + 10 Café Complete):')}</strong>{' '}
+                        {tr('Tambahan Merch Eksklusif Méra + Badge VIP selain Free Sesi & Free Produk Hause!', 'Bonus Exclusive Méra Merch + VIP Badge on top of Free Photo Session & Free Méra Hause Product!')}
+                        {member.full_collection_claimed && (
+                            <span style={{ marginLeft: 6, fontWeight: 800, color: '#059669' }}>✓ CLAIMED</span>
+                        )}
+                    </div>
+
+                    {/* Carry-over stamps from previous renewal period */}
+                    {((member.carry_hause_stamps ?? 0) > 0 || (member.carry_studio_stamps ?? 0) > 0) && (
+                        <div
+                            style={{
+                                marginTop: 10,
+                                padding: '10px 12px',
+                                borderRadius: 12,
+                                background: '#FFFBEB',
+                                border: '1px solid #FDE68A',
+                                fontSize: 11.5,
+                                color: '#92400E',
+                                lineHeight: 1.45,
+                            }}
+                        >
+                            <strong>🔄 {tr('Sisa Stamp Periode Sebelumnya (Tetap Berlaku & Diteruskan):', 'Previous Period Stamps (Still Valid & Carried Over):')}</strong>
+                            <div style={{ marginTop: 3 }}>
+                                {(member.carry_hause_stamps ?? 0) > 0 && (
+                                    <span>• Méra Hause: <strong>{member.carry_hause_stamps}/10</strong> {member.carry_hause_claimed ? '(✓ Claimed)' : ''}  </span>
+                                )}
+                                {(member.carry_studio_stamps ?? 0) > 0 && (
+                                    <span>• Self Studio: <strong>{member.carry_studio_stamps}/5</strong> {member.carry_studio_claimed ? '(✓ Claimed)' : ''}</span>
+                                )}
+                            </div>
+                        </div>
+                    )}
                 </div>
             </div>
         </section>

@@ -556,8 +556,8 @@ export default function BookingMemberActionModal({
                                             1. INPUT STAMP STUDIO
                                         </div>
                                         <div style={{ fontSize: 11, color: 'var(--mera-text-secondary)', marginTop: 2 }}>
-                                            Rekomendasi hari ini ({todayDayType === 'weekday' ? 'Weekday Sen–Kam' : 'Weekend Jum–Min'}):{' '}
-                                            <strong>+{recommendedStudioStamp} Stamp</strong>
+                                            Aturan berlaku setiap hari (Weekday &amp; Weekend):{' '}
+                                            <strong>+{recommendedStudioStamp} Stamp per sesi foto</strong>
                                         </div>
                                     </div>
                                     {member.studio_stamps > 0 && (
@@ -581,44 +581,27 @@ export default function BookingMemberActionModal({
                                     )}
                                 </div>
 
-                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                                    <button
-                                        type="button"
-                                        disabled={busy !== null || member.studio_stamps >= MPC_STUDIO_STAMP_TARGET}
-                                        onClick={() => void handleStudioStamp(2)}
-                                        style={{
-                                            padding: '11px 12px',
-                                            borderRadius: 12,
-                                            border: recommendedStudioStamp === 2 ? 'none' : '1px solid var(--mera-border)',
-                                            background: recommendedStudioStamp === 2 ? 'var(--mera-accent)' : 'var(--mera-surface)',
-                                            color: recommendedStudioStamp === 2 ? '#FFF' : 'var(--mera-text-primary)',
-                                            fontSize: 13,
-                                            fontWeight: 800,
-                                            cursor: 'pointer',
-                                            opacity: member.studio_stamps >= MPC_STUDIO_STAMP_TARGET ? 0.5 : 1,
-                                        }}
-                                    >
-                                        +2 Stamp (Weekday)
-                                    </button>
-                                    <button
-                                        type="button"
-                                        disabled={busy !== null || member.studio_stamps >= MPC_STUDIO_STAMP_TARGET}
-                                        onClick={() => void handleStudioStamp(1)}
-                                        style={{
-                                            padding: '11px 12px',
-                                            borderRadius: 12,
-                                            border: recommendedStudioStamp === 1 ? 'none' : '1px solid var(--mera-border)',
-                                            background: recommendedStudioStamp === 1 ? 'var(--mera-accent)' : 'var(--mera-surface)',
-                                            color: recommendedStudioStamp === 1 ? '#FFF' : 'var(--mera-text-primary)',
-                                            fontSize: 13,
-                                            fontWeight: 800,
-                                            cursor: 'pointer',
-                                            opacity: member.studio_stamps >= MPC_STUDIO_STAMP_TARGET ? 0.5 : 1,
-                                        }}
-                                    >
-                                        +1 Stamp (Weekend)
-                                    </button>
-                                </div>
+                                <button
+                                    type="button"
+                                    disabled={busy !== null || member.studio_stamps >= MPC_STUDIO_STAMP_TARGET}
+                                    onClick={() => void handleStudioStamp(1)}
+                                    style={{
+                                        width: '100%',
+                                        padding: '11px 12px',
+                                        borderRadius: 12,
+                                        border: 'none',
+                                        background: 'var(--mera-accent)',
+                                        color: '#FFF',
+                                        fontSize: 13,
+                                        fontWeight: 800,
+                                        cursor: member.studio_stamps >= MPC_STUDIO_STAMP_TARGET ? 'not-allowed' : 'pointer',
+                                        opacity: member.studio_stamps >= MPC_STUDIO_STAMP_TARGET ? 0.5 : 1,
+                                    }}
+                                >
+                                    {member.studio_stamps >= MPC_STUDIO_STAMP_TARGET
+                                        ? '✓ Stamp Studio Sudah Penuh (5/5)'
+                                        : '+1 Stamp Studio (Per Sesi Foto)'}
+                                </button>
                             </div>
 
                             {/* 2. KLAIM BENEFIT HARIAN STUDIO */}
@@ -732,7 +715,7 @@ export default function BookingMemberActionModal({
                                         type="button"
                                         disabled={busy !== null}
                                         onClick={() =>
-                                            void handleLogAction('review_follow_print', 'Extra Reward: Review Maps + Follow IG')
+                                            void handleLogAction('special_event_treat', 'Special Event: Diskon Eksklusif Sewa Photobooth Méra')
                                         }
                                         style={{
                                             flex: 1,
@@ -746,7 +729,7 @@ export default function BookingMemberActionModal({
                                             cursor: 'pointer',
                                         }}
                                     >
-                                        ⭐ Extra Reward (1 Print)
+                                        🎉 Special Event (Photobooth)
                                     </button>
                                 </div>
                             </div>

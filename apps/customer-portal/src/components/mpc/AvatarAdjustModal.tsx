@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useEffect, useRef, useState } from 'react'
-import type { MpcCardDesign } from '@mera/supabase'
+import { getCardDesignMeta, type MpcCardDesign } from '@mera/supabase'
 import { useLanguage } from '@/lib/i18n'
 
 interface AvatarAdjustModalProps {
@@ -39,9 +39,10 @@ export default function AvatarAdjustModal({
     onSave,
 }: AvatarAdjustModalProps) {
     const { tr } = useLanguage()
-    const isRetro = cardDesign === 'retro'
-    const frameW = Math.round(isRetro ? CARD_W * 0.330 : CARD_W * 0.277)
-    const frameH = Math.round(isRetro ? CARD_H * 0.674 : CARD_H * 0.488)
+    const designMeta = getCardDesignMeta(cardDesign)
+    const isRetro = designMeta.isVintage
+    const frameW = Math.round(CARD_W * 0.328)
+    const frameH = Math.round(CARD_H * 0.674)
     const frameRatio = frameW / frameH
 
     const [photoDims, setPhotoDims] = useState<{ w: number; h: number } | null>(null)

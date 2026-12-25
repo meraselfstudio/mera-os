@@ -83,25 +83,31 @@ export interface Product {
 }
 
 /**
- * Calculate total price for a bertingkat product
+ * Calculate total price for a bertingkat (tiered) product.
+ *
+ * Pricelist semantics (Add Print, Special Frame, etc.):
+ *   qty === 1  → tier_1           (e.g. Basic 15.000, Special 25.000)
+ *   qty === 2  → tier_2           (e.g. Basic 30.000, Special 40.000)
+ *   qty === 3  → tier_3           (e.g. Basic 35.000, Special 50.000)
+ *   qty > 3    → qty * tier_lebih (e.g. Basic 4×13.000 = 52.000, Special 4×19.000 = 76.000)
+ *
  * @param product Product with tiered pricing
- * @param jumlahOrang Number of people in the group
+ * @param qty     Number of units (or pax when pricing_basis === 'pax')
  */
-export function hitungHargaBertingkat(product: Product, jumlahOrang: number): number {
+export function hitungHargaBertingkat(product: Product, qty: number): number {
     if (product.tipe_harga === 'normal') return product.harga_dasar
-    if (jumlahOrang <= 0) return 0
+    if (qty <= 0) return 0
 
     const tiers = [product.tier_1, product.tier_2, product.tier_3]
     const validTiers = tiers.filter((t): t is number => t !== null)
 
-    // Each person gets the price of the tier corresponding to their position
-    // If beyond all tiers, use tier_lebih
-    let total = 0
-    for (let i = 0; i < jumlahOrang; i++) {
-        const tierPrice = validTiers[i] ?? product.tier_lebih ?? 0
-        total += tierPrice
+    if (qty <= validTiers.length) {
+        return validTiers[qty - 1]
     }
-    return total
+
+    // Beyond explicit tiers (>3): all units are priced at tier_lebih per unit
+    const unitRate = product.tier_lebih ?? product.harga_dasar
+    return qty * unitRate
 }
 
 // ── Booking Price Calculation (Shared) ───────────────────────
@@ -354,7 +360,7 @@ export interface PhoneBoothPhoto {
 // ── Méra Member Card Ecosystem ───────────────────────────────
 export type MpcMemberStatus = 'pending_payment' | 'active' | 'expired'
 export type MpcMembershipTierType = 'new' | 'early_renewal' | 'renewal'
-export type MpcCardDesign = 'identification' | 'retro'
+export type MpcCardDesign = 'minimalist_light' | 'minimalist_dark' | 'vintage_light' | 'vintage_dark'
 
 export type MpcBenefitType =
     | 'signup_free_5min'
@@ -372,8 +378,12 @@ export type MpcBenefitType =
     | 'hause_milestone_10'
     | 'studio_milestone_3'
     | 'studio_milestone_5'
+    | 'carry_hause_milestone_10'
+    | 'carry_studio_milestone_5'
+    | 'full_collection_vip_merch'
     | 'membership_early_renewal_30k'
     | 'membership_renewal_35k'
+    | 'membership_renewal_40k'
 
 export type MpcDayType = 'weekday' | 'weekend'
 export type MpcOcrStatus = 'verified' | 'manual_review'
@@ -386,15 +396,21 @@ export interface MpcMember {
     instagram_handle: string     // Normalized lowercase tanpa '@'
     birth_date: string           // YYYY-MM-DD
     avatar_url: string | null
-    card_design?: MpcCardDesign
+    card_design?: MpcCardDesign | 'identification' | 'retro'
     status: MpcMemberStatus
     membership_tier_type: MpcMembershipTierType
     valid_from: string | null
     valid_until: string | null
     activated_by: string | null
     has_official_photo: boolean
-    hause_stamps: number         // 0..10 (initial 2)
-    studio_stamps: number        // 0..5  (initial 1)
+    hause_stamps: number         // 0..10 (initial 2 for new member, 0 on renewal)
+    studio_stamps: number        // 0..5  (initial 1 for new member, 0 on renewal)
+    carry_hause_stamps?: number  // Unfinished Hause stamps carried over from previous period
+    carry_studio_stamps?: number // Unfinished Studio stamps carried over from previous period
+    carry_hause_claimed?: boolean
+    carry_studio_claimed?: boolean
+    full_collection_claimed?: boolean
+    renewal_count?: number
     has_vip_badge: boolean
     hause_5_claimed: boolean
     hause_10_claimed: boolean

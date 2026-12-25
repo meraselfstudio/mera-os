@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react'
-import { Award, Banknote, Calendar, Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Clock3, Copy, CreditCard, Delete, Download, ExternalLink, Layers3, LogOut, MessageCircle, Monitor, Moon, Plus, QrCode, Receipt, Send, Sun, TrendingUp, Users, X } from 'lucide-react'
+import { Award, Banknote, Calendar, Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Clock3, Coffee, Copy, CreditCard, Delete, Download, ExternalLink, Layers3, LogOut, MessageCircle, Monitor, Moon, Plus, QrCode, Receipt, Send, Sun, TrendingUp, Users, X } from 'lucide-react'
 import html2canvas from 'html2canvas'
 import { createPOSClient } from '@mera/supabase'
 const supabase = createPOSClient()
@@ -10,14 +10,16 @@ import CrewAttendanceDetailModal from './components/CrewAttendanceDetailModal'
 import TicketQrScannerModal from './components/TicketQrScannerModal'
 import MembersBoard from './components/MembersBoard'
 import BookingMemberActionModal from './components/BookingMemberActionModal'
+import { CafePosView } from './components/cafe/CafePosView'
 
-type ViewKey = 'schedule' | 'booking' | 'members' | 'finance' | 'attendance'
+type ViewKey = 'schedule' | 'booking' | 'members' | 'finance' | 'attendance' | 'cafe_pos'
 type RoleKey = 'crew' | 'owner'
 type StudioBucket = 'BASIC' | 'CLOSEUP' | 'GRANDMA' | 'QUEUE'
 
 const ownerNavItems: Array<{ key: ViewKey; label: string; icon: React.ReactNode }> = [
   { key: 'schedule', label: 'Schedule', icon: <Calendar size={18} /> },
   { key: 'booking', label: 'POS', icon: <ClipboardList size={18} /> },
+  { key: 'cafe_pos', label: 'Méra Hause', icon: <Coffee size={18} /> },
   { key: 'members', label: 'Member Management', icon: <Award size={18} /> },
   { key: 'finance', label: 'Finance', icon: <Banknote size={18} /> },
   { key: 'attendance', label: 'Attendance', icon: <Clock3 size={18} /> },
@@ -32,6 +34,7 @@ const crewNavItems: Array<{ key: ViewKey; label: string; icon: React.ReactNode }
 ]
 
 const cafeCrewNavItems: Array<{ key: ViewKey; label: string; icon: React.ReactNode }> = [
+  { key: 'cafe_pos', label: 'POS Méra Hause', icon: <Coffee size={18} /> },
   { key: 'members', label: 'Member Management', icon: <Award size={18} /> },
   { key: 'attendance', label: 'Attendance', icon: <Clock3 size={18} /> },
 ]
@@ -150,12 +153,38 @@ function fmtTime(iso: string) {
   return new Date(iso).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
 }
 
-// Parse machine-readable split note: "[Split: METHOD1:AMOUNT1 + METHOD2:AMOUNT2]"
-function parseSplitNote(reason: string | null): { baseMethod: string; baseAmount: number; addonMethod: string; addonAmount: number } | null {
+type PaymentLeg = { method: PaymentMethod; amount: number }
+
+const VALID_PAYMENT_METHODS: PaymentMethod[] = ['CASH', 'TRANSFER', 'QRIS', 'ONLINE_QRIS']
+
+function formatMethodShort(method: string | null | undefined): string {
+  switch (method) {
+    case 'ONLINE_QRIS': return 'Online QRIS'
+    case 'QRIS': return 'QRIS'
+    case 'CASH': return 'Cash'
+    case 'TRANSFER': return 'Transfer'
+    default: return method || 'PAID'
+  }
+}
+
+// Parse machine-readable split note (supports 2, 3, or N legs):
+// "[Split: ONLINE_QRIS:50000 + CASH:15000 + QRIS:20000]"
+function parseSplitNote(reason: string | null): PaymentLeg[] | null {
   if (!reason) return null
-  const m = reason.match(/\[Split: (\w+):(\d+) \+ (\w+):(\d+)\]/)
+  const m = reason.match(/\[Split:\s*([^\]]+)\]/)
   if (!m) return null
-  return { baseMethod: m[1], baseAmount: Number(m[2]), addonMethod: m[3], addonAmount: Number(m[4]) }
+  const parts = m[1].split(/\s*\+\s*/)
+  const legs: PaymentLeg[] = []
+  for (const part of parts) {
+    const seg = part.trim().match(/^(\w+):(\d+)$/)
+    if (!seg) continue
+    const method = seg[1] as PaymentMethod
+    const amount = Number(seg[2])
+    if (VALID_PAYMENT_METHODS.includes(method) && amount > 0) {
+      legs.push({ method, amount })
+    }
+  }
+  return legs.length >= 2 ? legs : null
 }
 
 // Parse machine-readable cash note: "[Cash:100000 | Change:30000]"
@@ -170,18 +199,65 @@ function parsePaymentCashNote(reason: string | null): { cashReceived?: number; c
   }
 }
 
-// Compute cash vs QRIS/transfer totals correctly, handling split ONLINE_QRIS+CASH payments
+// Strip machine-readable tags ([Split: ...] and [Cash:...]) to get human discount reason
+function stripMachineNotes(reason: string | null): string {
+  if (!reason) return ''
+  return reason
+    .replace(/\[Split:[^\]]*\]/g, '')
+    .replace(/\[Cash:[^\]]*\]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+// Build combined discount_reason preserving human reason, multi-leg split, and cash note
+function buildDiscountReason(
+  humanReason: string | null | undefined,
+  legs: PaymentLeg[] | null | undefined,
+  cashNote?: { cashReceived?: number; changeAmt?: number } | null,
+): string | null {
+  const parts: string[] = []
+  const cleanHuman = stripMachineNotes(humanReason ?? null)
+  if (cleanHuman) parts.push(cleanHuman)
+  const validLegs = (legs ?? []).filter(l => l.amount > 0)
+  if (validLegs.length >= 2) {
+    parts.push(`[Split: ${validLegs.map(l => `${l.method}:${Math.round(l.amount)}`).join(' + ')}]`)
+  }
+  if (cashNote?.cashReceived && cashNote.cashReceived > 0) {
+    parts.push(`[Cash:${Math.round(cashNote.cashReceived)} | Change:${Math.round(cashNote.changeAmt ?? 0)}]`)
+  }
+  return parts.length > 0 ? parts.join(' ') : null
+}
+
+// Derive full payment legs for any transaction (single or multi-leg split)
+function getTxPaymentLegs(tx: Transaction): PaymentLeg[] {
+  const split = parseSplitNote(tx.discount_reason)
+  if (split && split.length >= 2) return split
+  const net = Math.max(0, tx.total_amount - (tx.discount_amount ?? 0))
+  if (tx.payment_method && net > 0) {
+    return [{ method: tx.payment_method, amount: net }]
+  }
+  return []
+}
+
+// Short human label for transaction cards & finance rows
+function formatTxPaymentBadge(tx: Transaction): string {
+  const split = parseSplitNote(tx.discount_reason)
+  if (split && split.length >= 2) {
+    return split.map(l => formatMethodShort(l.method)).join(' + ')
+  }
+  return tx.payment_method ? formatMethodShort(tx.payment_method) : 'PAID'
+}
+
+// Compute cash vs QRIS/transfer totals correctly, handling 2-leg and N-leg split payments
 function calcMethodTotals(txList: Transaction[]) {
   let cash = 0, qris = 0
   for (const t of txList) {
     const split = parseSplitNote(t.discount_reason)
     const net = t.total_amount - (t.discount_amount ?? 0)
-    if (split) {
-      // Split payment: each method gets its actual portion
-      const methods: [string, number][] = [[split.baseMethod, split.baseAmount], [split.addonMethod, split.addonAmount]]
-      for (const [method, amount] of methods) {
-        if (method === 'CASH') cash += amount
-        else if (['QRIS', 'ONLINE_QRIS', 'TRANSFER'].includes(method)) qris += amount
+    if (split && split.length >= 2) {
+      for (const leg of split) {
+        if (leg.method === 'CASH') cash += leg.amount
+        else if (['QRIS', 'ONLINE_QRIS', 'TRANSFER'].includes(leg.method)) qris += leg.amount
       }
     } else {
       if (t.payment_method === 'CASH') cash += net
@@ -292,10 +368,15 @@ export default function App() {
   const [txEditAddons, setTxEditAddons] = useState<Record<string, number>>({})
   const [txEditSaveState, setTxEditSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const txEditSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const txAddonsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [paymentMethodPick, setPaymentMethodPick] = useState<PaymentMethod | null>(null)
   const [addonPaymentPick, setAddonPaymentPick] = useState<PaymentMethod | null>(null)
   const [cashReceivedInput, setCashReceivedInput] = useState<string>('')
+  const [paySplitMode, setPaySplitMode] = useState(false)
+  const [paySplitLegs, setPaySplitLegs] = useState<PaymentLeg[]>([])
+  const [payNewLegMethod, setPayNewLegMethod] = useState<PaymentMethod>('CASH')
+  const [payNewLegAmount, setPayNewLegAmount] = useState<string>('')
+  const [txAddonPayMethod, setTxAddonPayMethod] = useState<PaymentMethod>('CASH')
+  const [txAddonCashReceived, setTxAddonCashReceived] = useState<string>('')
   const [showPayModal, setShowPayModal] = useState(false)
   const [payTx, setPayTx] = useState<Transaction | null>(null)
   const [dmCopied, setDmCopied] = useState(false)
@@ -340,6 +421,12 @@ export default function App() {
   const [calMonthRegs, setCalMonthRegs] = useState<Registration[]>([])
   const [calSelectedDate, setCalSelectedDate] = useState<string | null>(todayKey())
   const [calMonthLoading, setCalMonthLoading] = useState(false)
+  const [nowMs, setNowMs] = useState(() => Date.now())
+
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 30_000)
+    return () => clearInterval(id)
+  }, [])
 
   // ─── Finance sub-tab & Monthly recap state ───────
   const [financeTab, setFinanceTab] = useState<'today' | 'period'>('today')
@@ -399,10 +486,10 @@ export default function App() {
 
   const isActiveCafeCrew = role === 'crew' && isCafeCrew(activeCrew)
 
-  // Keep Méra Hause crew (Nona / Izza) focused on Member Management & Attendance
+  // Keep Méra Hause crew (Nona / Izza / Bhagas) focused on POS Méra Hause, Member Management & Attendance
   useEffect(() => {
-    if (isActiveCafeCrew && view !== 'members' && view !== 'attendance') {
-      setView('members')
+    if (isActiveCafeCrew && view !== 'cafe_pos' && view !== 'members' && view !== 'attendance') {
+      setView('cafe_pos')
     }
   }, [isActiveCafeCrew, view])
 
@@ -883,10 +970,11 @@ export default function App() {
     discountAmt: number,
     discountReason: string,
     splitInfo?: {
-      baseAmount: number;
-      baseMethod: PaymentMethod;
-      addonAmount: number;
-      addonMethod: PaymentMethod;
+      legs?: PaymentLeg[];
+      baseAmount?: number;
+      baseMethod?: PaymentMethod;
+      addonAmount?: number;
+      addonMethod?: PaymentMethod;
       cashReceived?: number;
       changeAmt?: number;
     },
@@ -899,21 +987,27 @@ export default function App() {
     // Use merged addons (booking + session add-ons) if provided, else fall back to reg.addons
     const effectiveAddons = mergedAddons ?? (reg?.addons as BookingAddons | null)
     const lineItems = calcBookingLineItems(products, effectiveAddons)
-    const correctTotal = lineItems.reduce((sum, item) => sum + item.price, 0)
+    const correctTotal = lineItems.length > 0 ? lineItems.reduce((sum, item) => sum + item.price, 0) : totalAmount
 
-    // Build discount_reason: include split payment & cash notes if applicable
-    let finalReason = discountReason || null
-    const noteParts: string[] = []
-    if (splitInfo && splitInfo.addonAmount > 0) {
-      noteParts.push(`[Split: ${splitInfo.baseMethod}:${splitInfo.baseAmount} + ${splitInfo.addonMethod}:${splitInfo.addonAmount}]`)
+    // Resolve payment legs (supports N legs: e.g. ONLINE_QRIS + CASH + QRIS)
+    let legs: PaymentLeg[] = []
+    if (splitInfo?.legs && splitInfo.legs.length > 0) {
+      legs = splitInfo.legs.filter(l => l.amount > 0)
+    } else if (splitInfo && (splitInfo.addonAmount ?? 0) > 0 && splitInfo.baseMethod && splitInfo.addonMethod) {
+      legs = [
+        ...(splitInfo.baseAmount && splitInfo.baseAmount > 0 ? [{ method: splitInfo.baseMethod, amount: splitInfo.baseAmount }] : []),
+        { method: splitInfo.addonMethod, amount: splitInfo.addonAmount! },
+      ]
     }
-    if (splitInfo?.cashReceived) {
-      noteParts.push(`[Cash:${splitInfo.cashReceived} | Change:${splitInfo.changeAmt ?? 0}]`)
-    }
-    if (noteParts.length > 0) {
-      const extraNote = noteParts.join(' ')
-      finalReason = finalReason ? `${finalReason} ${extraNote}` : extraNote
-    }
+
+    const finalReason = buildDiscountReason(
+      discountReason,
+      legs.length >= 2 ? legs : null,
+      splitInfo?.cashReceived ? { cashReceived: splitInfo.cashReceived, changeAmt: splitInfo.changeAmt ?? 0 } : null,
+    )
+
+    // Primary payment_method column stores first leg's method (or single method)
+    const primaryMethod: PaymentMethod = legs.length > 0 ? legs[0].method : method
 
     // If session add-ons were merged in, persist them to the registration first
     const targetRegId = tx.registration_id || reg?.id
@@ -924,7 +1018,7 @@ export default function App() {
 
     const { error: payErr } = await supabase.from('transactions').update({
       status: 'PAID',
-      payment_method: method,
+      payment_method: primaryMethod,
       total_amount: correctTotal,
       discount_amount: discountAmt,
       discount_reason: finalReason,
@@ -957,12 +1051,17 @@ export default function App() {
     }
 
     // Optimistic update — use correctTotal (gross pre-discount) to match DB
-    const paidTx = { ...tx, status: 'PAID' as const, payment_method: method, total_amount: correctTotal, discount_amount: discountAmt, discount_reason: finalReason }
+    const paidTx = { ...tx, status: 'PAID' as const, payment_method: primaryMethod, total_amount: correctTotal, discount_amount: discountAmt, discount_reason: finalReason }
     setTransactions(prev => prev.map(t => t.id === tx.id ? paidTx : t))
     setShowPayModal(false)
     setPayTx(null)
     setPaymentMethodPick(null)
     setAddonPaymentPick(null)
+    setCashReceivedInput('')
+    setPaySplitMode(false)
+    setPaySplitLegs([])
+    setPayNewLegMethod('CASH')
+    setPayNewLegAmount('')
     setDiscountInput('')
     setDiscountReasonInput('')
     setSessionAddons({})
@@ -973,6 +1072,15 @@ export default function App() {
     setReceiptTx(paidTx)
     setReceiptReg(receiptRegFinal)
     setEditableDmMessage(buildDmMessage(paidTx, receiptRegFinal))
+    setTxEditMethod(paidTx.payment_method ?? null)
+    setTxEditDiscount(paidTx.discount_amount > 0 ? String(paidTx.discount_amount) : '')
+    setTxEditDiscountReason(stripMachineNotes(paidTx.discount_reason))
+    const finalSelectedArr = (receiptRegFinal?.addons as BookingAddons | null)?.selected_addons ?? []
+    const finalAddonsObj: Record<string, number> = {}
+    finalSelectedArr.forEach((name: string) => { finalAddonsObj[name] = (finalAddonsObj[name] || 0) + 1 })
+    setTxEditAddons(finalAddonsObj)
+    setTxAddonPayMethod('CASH')
+    setTxAddonCashReceived('')
     setShowReceiptModal(true)
     setDmCopied(false)
     setSessionIdCopied(false)
@@ -989,13 +1097,107 @@ export default function App() {
     setSessionIdCopied(false)
     setTxEditMethod(tx.payment_method ?? null)
     setTxEditDiscount(tx.discount_amount > 0 ? String(tx.discount_amount) : '')
-    setTxEditDiscountReason(tx.discount_reason ?? '')
+    setTxEditDiscountReason(stripMachineNotes(tx.discount_reason))
     setTxEditSaveState('idle')
+    setTxAddonPayMethod('CASH')
+    setTxAddonCashReceived('')
     // Init add-ons from the linked registration
     const selectedArr = (reg?.addons as BookingAddons | null)?.selected_addons ?? []
     const addonsObj: Record<string, number> = {}
     selectedArr.forEach((name: string) => { addonsObj[name] = (addonsObj[name] || 0) + 1 })
     setTxEditAddons(addonsObj)
+  }
+
+  // ─── Commit post-payment add-on changes + append/adjust payment leg ────
+  const commitTxAddonsAndPayment = async (
+    tx: Transaction,
+    reg: Registration,
+    nextAddonsMap: Record<string, number>,
+    extraPayMethod: PaymentMethod,
+    cashReceived?: number,
+  ) => {
+    setTxEditSaveState('saving')
+    const selectedArr: string[] = []
+    Object.entries(nextAddonsMap).forEach(([name, qty]) => {
+      for (let i = 0; i < qty; i++) selectedArr.push(name)
+    })
+    const newAddons: BookingAddons = { ...(reg.addons as BookingAddons | null), selected_addons: selectedArr }
+    const newLineItems = calcBookingLineItems(products, newAddons)
+    const newTotal = newLineItems.reduce((s, i) => s + i.price, 0)
+    const newNet = Math.max(0, newTotal - (tx.discount_amount ?? 0))
+
+    // Existing payment legs
+    const existingLegs = getTxPaymentLegs(tx)
+    const alreadyPaid = existingLegs.reduce((s, l) => s + l.amount, 0)
+    const delta = newNet - alreadyPaid
+
+    let nextLegs: PaymentLeg[] = [...existingLegs]
+    if (delta > 0) {
+      // Customer added add-on(s) — append new payment leg (keep distinct legs for audit trail)
+      nextLegs.push({ method: extraPayMethod, amount: delta })
+    } else if (delta < 0) {
+      // Crew removed add-on(s) — trim from the latest leg(s)
+      let toRemove = Math.abs(delta)
+      while (toRemove > 0 && nextLegs.length > 0) {
+        const last = nextLegs[nextLegs.length - 1]
+        if (last.amount <= toRemove) {
+          toRemove -= last.amount
+          nextLegs.pop()
+        } else {
+          nextLegs[nextLegs.length - 1] = { ...last, amount: last.amount - toRemove }
+          toRemove = 0
+        }
+      }
+    }
+
+    const existingCashNote = parsePaymentCashNote(tx.discount_reason)
+    const changeAmt = cashReceived && delta > 0 ? Math.max(0, cashReceived - delta) : undefined
+    const nextCashNote = cashReceived && cashReceived > 0
+      ? { cashReceived, changeAmt: changeAmt ?? 0 }
+      : existingCashNote
+
+    const nextPrimaryMethod: PaymentMethod = nextLegs.length > 0 ? nextLegs[0].method : (tx.payment_method ?? extraPayMethod)
+    const nextReason = buildDiscountReason(
+      stripMachineNotes(tx.discount_reason),
+      nextLegs.length >= 2 ? nextLegs : null,
+      nextCashNote,
+    )
+
+    const { error: regErr } = await (supabase.from('registrations') as any)
+      .update({ addons: newAddons })
+      .eq('id', reg.id)
+
+    if (regErr) {
+      setTxEditSaveState('error')
+      setTimeout(() => setTxEditSaveState('idle'), 3000)
+      return
+    }
+
+    const txUpdates: Partial<Transaction> = {
+      total_amount: newTotal,
+      payment_method: nextPrimaryMethod,
+      discount_reason: nextReason,
+    }
+    const { error: txErr } = await (supabase.from('transactions') as any)
+      .update(txUpdates)
+      .eq('id', tx.id)
+
+    if (txErr) {
+      setTxEditSaveState('error')
+      setTimeout(() => setTxEditSaveState('idle'), 3000)
+      return
+    }
+
+    const updatedReg = { ...reg, addons: newAddons } as Registration
+    const updatedTx = { ...tx, ...txUpdates } as Transaction
+    setReceiptReg(updatedReg)
+    setRegistrations(prev => prev.map(r => r.id === reg.id ? updatedReg : r))
+    setReceiptTx(updatedTx)
+    setTransactions(prev => prev.map(t => t.id === tx.id ? updatedTx : t))
+    setTxEditMethod(nextPrimaryMethod)
+    setTxAddonCashReceived('')
+    setTxEditSaveState('saved')
+    setTimeout(() => setTxEditSaveState('idle'), 2000)
   }
 
   // ─── Auto-save transaction fields ────────────────
@@ -1019,31 +1221,6 @@ export default function App() {
     } else {
       doSave()
     }
-  }
-
-  // ─── Auto-save add-ons to linked registration (receipt modal) ───────────
-  const saveTxRegAddons = (regId: string, addons: Record<string, number>, baseAddons: BookingAddons | null) => {
-    if (txAddonsTimerRef.current) clearTimeout(txAddonsTimerRef.current)
-    setTxEditSaveState('saving')
-    txAddonsTimerRef.current = setTimeout(async () => {
-      const selectedArr: string[] = []
-      Object.entries(addons).forEach(([name, qty]) => {
-        for (let i = 0; i < qty; i++) selectedArr.push(name)
-      })
-      const newAddons: BookingAddons = { ...baseAddons, selected_addons: selectedArr }
-      const { error } = await (supabase.from('registrations') as any)
-        .update({ addons: newAddons })
-        .eq('id', regId)
-      if (error) {
-        setTxEditSaveState('error')
-        setTimeout(() => setTxEditSaveState('idle'), 3000)
-      } else {
-        setTxEditSaveState('saved')
-        setReceiptReg(prev => prev ? { ...prev, addons: newAddons } as Registration : null)
-        setRegistrations(prev => prev.map(r => r.id === regId ? { ...r, addons: newAddons } as Registration : r))
-        setTimeout(() => setTxEditSaveState('idle'), 2000)
-      }
-    }, 400)
   }
 
   // ─── Build template DM message ───────────────────
@@ -1604,6 +1781,7 @@ export default function App() {
   const viewMeta: Record<ViewKey, { title: string; sub: string }> = {
     schedule: { title: 'Schedule', sub: '' },
     booking: { title: 'Point Of Sales', sub: '' },
+    cafe_pos: { title: 'POS Méra Hause', sub: 'Cafe & Refreshment' },
     members: { title: 'Member Management', sub: '' },
     finance: { title: 'Finance', sub: '' },
     attendance: { title: 'Attendance', sub: '' },
@@ -2003,8 +2181,8 @@ export default function App() {
                         return (Number.isFinite(hh) ? hh : 0) * 60 + (Number.isFinite(mm) ? mm : 0)
                       }
 
-                      // Current WIB time for the live red indicator line (matches 30-min real booking slots)
-                      const wibNow = new Date(Date.now() + 7 * 3600 * 1000)
+                      // Current WIB time for the live red indicator line (anchored per-row so variable row heights never drift)
+                      const wibNow = new Date(nowMs + 7 * 3600 * 1000)
                       const wibHour = wibNow.getUTCHours()
                       const wibMin = wibNow.getUTCMinutes()
                       const wibTotalMin = wibHour * 60 + wibMin
@@ -2013,7 +2191,6 @@ export default function App() {
                       const firstMin = timeToMin(activeSlots[0])
                       const lastMin = timeToMin(activeSlots[activeSlots.length - 1]) + 30
                       const showNowLine = activeDate === today && wibTotalMin >= firstMin && wibTotalMin <= lastMin
-                      const nowTopPx = ((wibTotalMin - firstMin) / 30) * ROW_H
 
                       return (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -2205,57 +2382,65 @@ export default function App() {
                                   })}
                                 </div>
 
-                                {/* Timeline Body + Live Red Current-Time Line */}
+                                {/* Timeline Body + Live Red Current-Time Line (anchored inside matching slot row) */}
                                 <div style={{ position: 'relative' }}>
-                                  {showNowLine && (
-                                    <div
-                                      style={{
-                                        position: 'absolute',
-                                        top: nowTopPx,
-                                        left: 0,
-                                        right: 0,
-                                        zIndex: 15,
-                                        pointerEvents: 'none',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                      }}
-                                    >
-                                      <span
-                                        style={{
-                                          width: 66,
-                                          marginLeft: 4,
-                                          textAlign: 'center',
-                                          fontSize: 10,
-                                          fontWeight: 800,
-                                          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-                                          background: '#EF4444',
-                                          color: '#FFF',
-                                          padding: '2px 5px',
-                                          borderRadius: 999,
-                                          boxShadow: '0 2px 10px rgba(239,68,68,0.55)',
-                                        }}
-                                      >
-                                        {wibTimeLabel}
-                                      </span>
-                                      <div style={{ flex: 1, height: 2, background: '#EF4444', boxShadow: '0 0 8px rgba(239,68,68,0.6)' }} />
-                                    </div>
-                                  )}
-
                                   {activeSlots.map((slot, slotIdx) => {
                                     const slotMin = timeToMin(slot)
                                     const nextSlotMin = slotMin + 30
                                     const otsMidTime = getMidpointSlotTime(slot)
                                     const isLastSlot = slotIdx === activeSlots.length - 1
+                                    const isNowInThisRow = showNowLine && (
+                                      (wibTotalMin >= slotMin && wibTotalMin < nextSlotMin) ||
+                                      (isLastSlot && wibTotalMin === nextSlotMin)
+                                    )
+                                    const nowRowPct = isNowInThisRow
+                                      ? Math.min(100, Math.max(0, ((wibTotalMin - slotMin) / 30) * 100))
+                                      : 0
                                     return (
                                       <div
                                         key={slot}
                                         style={{
+                                          position: 'relative',
                                           display: 'grid',
                                           gridTemplateColumns: '74px repeat(3, minmax(0, 1fr))',
                                           minHeight: ROW_H,
                                           borderBottom: '1px solid var(--mera-border)',
                                         }}
                                       >
+                                        {isNowInThisRow && (
+                                          <div
+                                            style={{
+                                              position: 'absolute',
+                                              top: `${nowRowPct}%`,
+                                              left: 0,
+                                              right: 0,
+                                              transform: 'translateY(-50%)',
+                                              zIndex: 15,
+                                              pointerEvents: 'none',
+                                              display: 'flex',
+                                              alignItems: 'center',
+                                            }}
+                                          >
+                                            <span
+                                              style={{
+                                                width: 66,
+                                                marginLeft: 4,
+                                                textAlign: 'center',
+                                                fontSize: 10,
+                                                fontWeight: 800,
+                                                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                                                background: '#EF4444',
+                                                color: '#FFF',
+                                                padding: '2px 5px',
+                                                borderRadius: 999,
+                                                boxShadow: '0 2px 10px rgba(239,68,68,0.55)',
+                                              }}
+                                            >
+                                              {wibTimeLabel}
+                                            </span>
+                                            <div style={{ flex: 1, height: 2, background: '#EF4444', boxShadow: '0 0 8px rgba(239,68,68,0.6)' }} />
+                                          </div>
+                                        )}
                                         {/* 30-min real booking slot label */}
                                         <div
                                           style={{
@@ -3158,7 +3343,7 @@ export default function App() {
                             {t.payment_method ? (
                               <>
                                 <span>·</span>
-                                <span style={{ color: '#10B981', fontWeight: 700 }}>{t.payment_method}</span>
+                                <span style={{ color: '#10B981', fontWeight: 700 }}>{formatTxPaymentBadge(t)}</span>
                               </>
                             ) : linkedReg?.booking_type ? (
                               <>
@@ -3831,7 +4016,7 @@ export default function App() {
                                             {txReg?.customer_name ?? t.session_id}
                                           </div>
                                           <div style={{ fontSize: 11, color: 'var(--mera-text-secondary)', marginTop: 1 }}>
-                                            {fmtTime(t.created_at)} · <strong style={{ color: '#10B981' }}>{t.payment_method}</strong>
+                                            {fmtTime(t.created_at)} · <strong style={{ color: '#10B981' }}>{formatTxPaymentBadge(t)}</strong>
                                           </div>
                                         </div>
                                         <span style={{ fontSize: 14, fontWeight: 800, flexShrink: 0 }}>{fmtRp(t.total_amount)}</span>
@@ -4303,6 +4488,19 @@ export default function App() {
               })()}
 
               {/* ═══════════════════════════════════════════════ */}
+              {/* 4a. MÉRA HAUSE CAFE POS                         */}
+              {/* ═══════════════════════════════════════════════ */}
+              {view === 'cafe_pos' && (
+                <CafePosView
+                  cashierName={activeCrew?.nama || (role === 'owner' ? 'Owner' : 'Kasir Méra Hause')}
+                  cashierId={activeCrew?.id}
+                  role={role}
+                  onOpenAttendance={() => setView('attendance')}
+                  onLogout={handleLogout}
+                />
+              )}
+
+              {/* ═══════════════════════════════════════════════ */}
               {/* 4b. MPC MEMBERS & RECEIPT QUEUE                 */}
               {/* ═══════════════════════════════════════════════ */}
               {view === 'members' && (
@@ -4365,23 +4563,54 @@ export default function App() {
         const subtotal = allItems.reduce((s, i) => s + i.price, 0)
         const discountAmt = Math.max(0, Math.min(subtotal, parseInt(discountInput || '0', 10) || 0))
         const grandTotal = subtotal - discountAmt
-        // For split: base paid via ONLINE_QRIS, remaining paid via addonPaymentPick
+
+        // For ONLINE_QRIS: use snapshotted online computed_price if present (so studio add-ons
+        // added via detail drawer are still detected as unpaid!), falling back to baseTotal.
         const isOnlineQris = payReg?.booking_type === 'ONLINE_QRIS'
         const baseLineItems = calcBookingLineItems(products, payReg?.addons as BookingAddons | null)
         const baseTotal = baseLineItems.reduce((s, i) => s + i.price, 0)
-        const addonTotal = subtotal - baseTotal
-        const hasSplit = isOnlineQris && addonTotal > 0
-        const remainingToPay = hasSplit ? Math.max(0, grandTotal - baseTotal) : grandTotal
-        const canPay = hasSplit
-          ? (addonPaymentPick !== null || remainingToPay === 0)
-          : paymentMethodPick !== null
+        const snappedOnline = (payReg?.addons as BookingAddons | null)?.computed_price
+        const prepaidOnlineAmt = isOnlineQris
+          ? Math.min(grandTotal, (snappedOnline && snappedOnline > 0) ? snappedOnline : baseTotal)
+          : 0
+        const hasOnlinePrepaid = isOnlineQris && prepaidOnlineAmt > 0 && grandTotal > prepaidOnlineAmt
+        const remainingToPay = hasOnlinePrepaid ? Math.max(0, grandTotal - prepaidOnlineAmt) : grandTotal
+
+        // Multi-leg studio split payment state
+        const studioLegsPaid = paySplitLegs.reduce((s, l) => s + l.amount, 0)
+        const splitUnallocated = Math.max(0, remainingToPay - studioLegsPaid)
+
+        const canPay = paySplitMode
+          ? (splitUnallocated === 0 && (paySplitLegs.length > 0 || prepaidOnlineAmt > 0))
+          : hasOnlinePrepaid
+            ? (addonPaymentPick !== null || remainingToPay === 0)
+            : paymentMethodPick !== null
+
+        const activeCashTarget = paySplitMode
+          ? paySplitLegs.filter(l => l.method === 'CASH').reduce((s, l) => s + l.amount, 0)
+          : remainingToPay
+        const showCashCalculator = paySplitMode
+          ? activeCashTarget > 0
+          : ((hasOnlinePrepaid && addonPaymentPick === 'CASH') || (!hasOnlinePrepaid && paymentMethodPick === 'CASH'))
+
+        const closePayModal = () => {
+          setShowPayModal(false)
+          setPayTx(null)
+          setSessionAddons({})
+          setAddonPaymentPick(null)
+          setCashReceivedInput('')
+          setPaySplitMode(false)
+          setPaySplitLegs([])
+          setPayNewLegMethod('CASH')
+          setPayNewLegAmount('')
+        }
 
         return (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(6px)', zIndex: 1000, display: 'grid', placeItems: 'center', padding: 16 }}>
-            <div style={{ width: 'min(420px, 100%)', maxHeight: '90vh', overflow: 'auto', borderRadius: 24, background: '#1C1C1E', border: '1px solid rgba(139,26,26,0.2)', boxShadow: '0 24px 48px rgba(0,0,0,0.5)' }}>
+            <div style={{ width: 'min(440px, 100%)', maxHeight: '90vh', overflow: 'auto', borderRadius: 24, background: '#1C1C1E', border: '1px solid rgba(139,26,26,0.2)', boxShadow: '0 24px 48px rgba(0,0,0,0.5)' }}>
               <div style={{ padding: '20px 22px 0', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <h3 style={{ fontSize: 17, fontWeight: 700 }}>Payment</h3>
-                <button onClick={() => { setShowPayModal(false); setPayTx(null); setSessionAddons({}); setAddonPaymentPick(null) }} style={{ border: 'none', background: 'rgba(255,255,255,0.06)', borderRadius: 20, width: 30, height: 30, display: 'grid', placeItems: 'center', color: 'rgba(255,255,255,0.4)', cursor: 'pointer' }}>
+                <button onClick={closePayModal} style={{ border: 'none', background: 'rgba(255,255,255,0.06)', borderRadius: 20, width: 30, height: 30, display: 'grid', placeItems: 'center', color: 'rgba(255,255,255,0.4)', cursor: 'pointer' }}>
                   <X size={14} />
                 </button>
               </div>
@@ -4432,16 +4661,57 @@ export default function App() {
                   <span style={{ fontSize: 13, color: 'rgba(255,255,255,0.5)' }}>Subtotal</span>
                   <span style={{ fontSize: 15, fontWeight: 700 }}>{fmtRp(subtotal)}</span>
                 </div>
-                {/* Pre-paid line for split */}
-                {hasSplit && (
+                {/* Pre-paid line for Online QRIS */}
+                {hasOnlinePrepaid && (
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
                     <span style={{ fontSize: 12, color: '#A8C5A0' }}>✅ Pre-paid via Online QRIS</span>
-                    <span style={{ fontSize: 13, fontWeight: 600, color: '#A8C5A0' }}>−{fmtRp(baseTotal)}</span>
+                    <span style={{ fontSize: 13, fontWeight: 600, color: '#A8C5A0' }}>−{fmtRp(prepaidOnlineAmt)}</span>
                   </div>
                 )}
               </div>
 
               {/* Session Add-Ons */}
+              {products.filter(p => p.is_addon && p.is_active).length > 0 && (
+                <div style={{ padding: '12px 22px 0' }}>
+                  <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', marginBottom: 6, fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase' }}>Add-on Studio</p>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {products.filter(p => p.is_addon && p.is_active).map(addon => {
+                      const qty = sessionAddons[addon.id] ?? 0
+                      return (
+                        <div
+                          key={addon.id}
+                          style={{
+                            display: 'inline-flex', alignItems: 'center',
+                            border: `1px solid ${qty > 0 ? '#A8C5A0' : 'rgba(255,255,255,0.1)'}`,
+                            borderRadius: 10,
+                            background: qty > 0 ? 'rgba(168,197,160,0.12)' : 'rgba(255,255,255,0.03)',
+                          }}
+                        >
+                          <button
+                            type="button"
+                            disabled={qty === 0}
+                            onClick={() => setSessionAddons(prev => {
+                              const next = { ...prev }
+                              if ((next[addon.id] ?? 0) <= 1) delete next[addon.id]
+                              else next[addon.id] = (next[addon.id] ?? 0) - 1
+                              return next
+                            })}
+                            style={{ width: 26, height: 26, border: 'none', background: 'transparent', color: qty > 0 ? '#A8C5A0' : 'rgba(255,255,255,0.2)', fontWeight: 700, cursor: qty > 0 ? 'pointer' : 'default' }}
+                          >−</button>
+                          <span style={{ fontSize: 11, fontWeight: 600, padding: '0 4px', color: qty > 0 ? '#A8C5A0' : 'rgba(255,255,255,0.65)' }}>
+                            {addon.nama}{qty > 0 ? ` ×${qty}` : ''}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setSessionAddons(prev => ({ ...prev, [addon.id]: (prev[addon.id] ?? 0) + 1 }))}
+                            style={{ width: 26, height: 26, border: 'none', background: 'transparent', color: '#A8C5A0', fontWeight: 700, cursor: 'pointer' }}
+                          >+</button>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Discount */}
               <div style={{ padding: '12px 22px 0' }}>
@@ -4470,10 +4740,129 @@ export default function App() {
                 )}
               </div>
 
-              {/* Payment method — split vs normal */}
-              {hasSplit ? (
-                <div style={{ padding: '12px 22px 0' }}>
-                  <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', marginBottom: 10, fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase' }}>Add-on payment method</p>
+              {/* Payment method — single vs multi-leg split */}
+              <div style={{ padding: '12px 22px 0' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+                  <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', margin: 0, fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+                    {paySplitMode ? 'Split Pembayaran (Multi Metode)' : hasOnlinePrepaid ? 'Add-on payment method' : 'Payment method'}
+                  </p>
+                  {remainingToPay > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPaySplitMode(prev => {
+                          const next = !prev
+                          if (next) {
+                            setPayNewLegAmount(String(remainingToPay))
+                            setPayNewLegMethod('CASH')
+                          } else {
+                            setPaySplitLegs([])
+                          }
+                          return next
+                        })
+                      }}
+                      style={{
+                        border: `1px solid ${paySplitMode ? '#E0B88A' : 'rgba(255,255,255,0.14)'}`,
+                        borderRadius: 999,
+                        padding: '3px 10px',
+                        fontSize: 10,
+                        fontWeight: 700,
+                        background: paySplitMode ? 'rgba(224,184,138,0.16)' : 'rgba(255,255,255,0.04)',
+                        color: paySplitMode ? '#E0B88A' : 'rgba(255,255,255,0.6)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {paySplitMode ? '← 1 Metode' : '+ Split Bayar'}
+                    </button>
+                  )}
+                </div>
+
+                {paySplitMode ? (
+                  <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(224,184,138,0.22)', borderRadius: 14, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {/* Existing legs */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      {hasOnlinePrepaid && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 10px', borderRadius: 8, background: 'rgba(168,197,160,0.1)', fontSize: 12 }}>
+                          <span style={{ color: '#A8C5A0', fontWeight: 600 }}>🌐 Online QRIS (Pre-paid)</span>
+                          <span style={{ color: '#A8C5A0', fontWeight: 700 }}>{fmtRp(prepaidOnlineAmt)}</span>
+                        </div>
+                      )}
+                      {paySplitLegs.map((leg, idx) => (
+                        <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.05)', fontSize: 12 }}>
+                          <span style={{ color: '#fff', fontWeight: 600 }}>{formatMethodShort(leg.method)}</span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <span style={{ color: '#E0B88A', fontWeight: 700 }}>{fmtRp(leg.amount)}</span>
+                            <button
+                              type="button"
+                              onClick={() => setPaySplitLegs(prev => prev.filter((_, i) => i !== idx))}
+                              style={{ border: 'none', background: 'rgba(200,150,150,0.18)', color: '#C89696', borderRadius: 6, width: 20, height: 20, fontSize: 11, fontWeight: 700, cursor: 'pointer', display: 'grid', placeItems: 'center' }}
+                            >×</button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Add leg input */}
+                    {splitUnallocated > 0 && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, borderTop: '0.5px solid rgba(255,255,255,0.08)', paddingTop: 10 }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
+                          {(['CASH', 'QRIS', 'TRANSFER'] as PaymentMethod[]).map(m => {
+                            const labels: Record<string, string> = { CASH: '💵 Cash', QRIS: '📱 QRIS', TRANSFER: '🏦 Transfer' }
+                            const active = payNewLegMethod === m
+                            return (
+                              <button
+                                key={m}
+                                type="button"
+                                onClick={() => setPayNewLegMethod(m)}
+                                style={{
+                                  border: `1px solid ${active ? '#E0B88A' : 'rgba(255,255,255,0.1)'}`,
+                                  borderRadius: 10, padding: '8px 6px', fontSize: 11, fontWeight: 700, cursor: 'pointer',
+                                  background: active ? 'rgba(224,184,138,0.15)' : 'rgba(255,255,255,0.03)',
+                                  color: active ? '#E0B88A' : 'rgba(255,255,255,0.6)',
+                                }}
+                              >{labels[m]}</button>
+                            )
+                          })}
+                        </div>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <input
+                            type="number"
+                            placeholder={`Nominal (sisa ${splitUnallocated})`}
+                            value={payNewLegAmount}
+                            onChange={e => setPayNewLegAmount(e.target.value)}
+                            style={{ flex: 1, padding: '8px 10px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.12)', background: 'rgba(255,255,255,0.05)', color: '#fff', fontSize: 13, fontWeight: 700, outline: 'none' }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setPayNewLegAmount(String(splitUnallocated))}
+                            style={{ padding: '0 10px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.12)', background: 'rgba(255,255,255,0.06)', color: 'rgba(255,255,255,0.75)', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}
+                          >Sisa</button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const amt = Math.min(splitUnallocated, parseInt(payNewLegAmount || '0', 10) || 0)
+                              if (amt <= 0) return
+                              const nextLegs = [...paySplitLegs, { method: payNewLegMethod, amount: amt }]
+                              setPaySplitLegs(nextLegs)
+                              const nextRem = Math.max(0, remainingToPay - nextLegs.reduce((s, l) => s + l.amount, 0))
+                              setPayNewLegAmount(nextRem > 0 ? String(nextRem) : '')
+                              setPayNewLegMethod(payNewLegMethod === 'CASH' ? 'QRIS' : 'CASH')
+                            }}
+                            style={{ padding: '0 12px', borderRadius: 10, border: 'none', background: '#E0B88A', color: '#000', fontSize: 12, fontWeight: 800, cursor: 'pointer' }}
+                          >+ Tambah</button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Remaining unallocated indicator */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, paddingTop: 4 }}>
+                      <span style={{ color: splitUnallocated === 0 ? '#A8C5A0' : '#E0B88A', fontWeight: 600 }}>
+                        {splitUnallocated === 0 ? '✅ Semua nominal sudah terbagi' : 'Sisa belum terbagi'}
+                      </span>
+                      <span style={{ color: splitUnallocated === 0 ? '#A8C5A0' : '#E0B88A', fontWeight: 800 }}>{fmtRp(splitUnallocated)}</span>
+                    </div>
+                  </div>
+                ) : hasOnlinePrepaid ? (
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
                     {(['CASH', 'QRIS', 'TRANSFER'] as PaymentMethod[]).map((m) => {
                       const labels: Record<string, string> = { CASH: '💵 Cash', QRIS: '📱 QRIS', TRANSFER: '🏦 Transfer' }
@@ -4502,10 +4891,7 @@ export default function App() {
                       )
                     })}
                   </div>
-                </div>
-              ) : (
-                <div style={{ padding: '12px 22px 0' }}>
-                  <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', marginBottom: 10, fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase' }}>Payment method</p>
+                ) : (
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                     {(['CASH', 'QRIS', 'TRANSFER', 'ONLINE_QRIS'] as PaymentMethod[]).map((m) => {
                       const labels: Record<PaymentMethod, string> = { CASH: '💵 Cash', QRIS: '📱 QRIS', TRANSFER: '🏦 Transfer', ONLINE_QRIS: '🌐 Online QRIS' }
@@ -4534,13 +4920,15 @@ export default function App() {
                       )
                     })}
                   </div>
-                </div>
-              )}
+                )}
+              </div>
 
               {/* Cash Received & Change Calculation */}
-              {((hasSplit && addonPaymentPick === 'CASH') || (!hasSplit && paymentMethodPick === 'CASH')) && (
+              {showCashCalculator && (
                 <div style={{ padding: '12px 22px 0' }}>
-                  <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', marginBottom: 6, fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase' }}>Uang Diterima & Kembalian</p>
+                  <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', marginBottom: 6, fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+                    Uang Cash Diterima & Kembalian {paySplitMode ? `(Porsi Cash: ${fmtRp(activeCashTarget)})` : ''}
+                  </p>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     <input
                       type="number"
@@ -4550,32 +4938,32 @@ export default function App() {
                       style={{ width: '100%', padding: '10px 14px', borderRadius: 12, border: '1px solid rgba(224,184,138,0.3)', background: 'rgba(255,255,255,0.04)', color: '#fff', fontSize: 14, fontWeight: 700, outline: 'none', boxSizing: 'border-box' }}
                     />
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      {[remainingToPay, 50000, 100000, 150000, 200000].filter((val, idx, self) => val > 0 && self.indexOf(val) === idx).map(val => (
+                      {[activeCashTarget, 50000, 100000, 150000, 200000].filter((val, idx, self) => val > 0 && self.indexOf(val) === idx).map(val => (
                         <button
                           key={val}
                           type="button"
                           onClick={() => setCashReceivedInput(String(val))}
                           style={{ border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, padding: '5px 10px', fontSize: 11, fontWeight: 600, background: cashReceivedInput === String(val) ? '#E0B88A' : 'rgba(255,255,255,0.06)', color: cashReceivedInput === String(val) ? '#000' : '#fff', cursor: 'pointer' }}
                         >
-                          {val === remainingToPay ? 'Pas' : fmtRp(val)}
+                          {val === activeCashTarget ? 'Pas' : fmtRp(val)}
                         </button>
                       ))}
                     </div>
                     {(() => {
                       const received = parseInt(cashReceivedInput, 10) || 0
-                      if (received >= remainingToPay && remainingToPay > 0) {
-                        const change = received - remainingToPay
+                      if (received >= activeCashTarget && activeCashTarget > 0) {
+                        const change = received - activeCashTarget
                         return (
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(168,197,160,0.15)', border: '1px solid rgba(168,197,160,0.3)', borderRadius: 10, padding: '8px 12px', marginTop: 2 }}>
                             <span style={{ fontSize: 13, color: '#A8C5A0', fontWeight: 600 }}>💵 Kembalian:</span>
                             <span style={{ fontSize: 16, color: '#A8C5A0', fontWeight: 800 }}>{fmtRp(change)}</span>
                           </div>
                         )
-                      } else if (received > 0 && received < remainingToPay) {
+                      } else if (received > 0 && received < activeCashTarget) {
                         return (
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(200,150,150,0.15)', border: '1px solid rgba(200,150,150,0.3)', borderRadius: 10, padding: '8px 12px', marginTop: 2 }}>
                             <span style={{ fontSize: 12, color: '#C89696', fontWeight: 600 }}>⚠️ Kurang:</span>
-                            <span style={{ fontSize: 13, color: '#C89696', fontWeight: 800 }}>{fmtRp(remainingToPay - received)}</span>
+                            <span style={{ fontSize: 13, color: '#C89696', fontWeight: 800 }}>{fmtRp(activeCashTarget - received)}</span>
                           </div>
                         )
                       }
@@ -4591,8 +4979,8 @@ export default function App() {
                 <span style={{ fontSize: 24, fontWeight: 800, color: '#A8C5A0' }}>{fmtRp(grandTotal)}</span>
               </div>
 
-              {/* Remaining to pay (split) */}
-              {hasSplit && (
+              {/* Remaining to pay (when Online QRIS pre-paid) */}
+              {hasOnlinePrepaid && (
                 <div style={{ padding: '0 22px 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontSize: 13, fontWeight: 600, color: '#E0B88A' }}>Remaining to pay</span>
                   <span style={{ fontSize: 18, fontWeight: 800, color: '#E0B88A' }}>{fmtRp(remainingToPay)}</span>
@@ -4603,22 +4991,31 @@ export default function App() {
                 <button
                   onClick={() => {
                     const recVal = parseInt(cashReceivedInput, 10) || 0
-                    const changeVal = Math.max(0, recVal - remainingToPay)
-                    if (hasSplit) {
+                    const changeVal = Math.max(0, recVal - activeCashTarget)
+                    if (paySplitMode) {
+                      const allLegs: PaymentLeg[] = [
+                        ...(hasOnlinePrepaid ? [{ method: 'ONLINE_QRIS' as PaymentMethod, amount: prepaidOnlineAmt }] : []),
+                        ...paySplitLegs,
+                      ]
+                      const primary = allLegs[0]?.method ?? 'CASH'
+                      markTxPaid(payTx, primary, grandTotal, discountAmt, discountReasonInput, {
+                        legs: allLegs,
+                        cashReceived: recVal > 0 ? recVal : undefined,
+                        changeAmt: recVal > 0 ? changeVal : undefined,
+                      }, mergedAddons)
+                    } else if (hasOnlinePrepaid) {
+                      const allLegs: PaymentLeg[] = [
+                        { method: 'ONLINE_QRIS', amount: prepaidOnlineAmt },
+                        ...(remainingToPay > 0 ? [{ method: addonPaymentPick ?? 'CASH', amount: remainingToPay }] : []),
+                      ]
                       markTxPaid(payTx, 'ONLINE_QRIS', grandTotal, discountAmt, discountReasonInput, {
-                        baseAmount: baseTotal,
-                        baseMethod: 'ONLINE_QRIS',
-                        addonAmount: remainingToPay,
-                        addonMethod: addonPaymentPick ?? 'CASH',
+                        legs: allLegs,
                         cashReceived: recVal > 0 ? recVal : undefined,
                         changeAmt: recVal > 0 ? changeVal : undefined,
                       }, mergedAddons)
                     } else if (paymentMethodPick) {
                       markTxPaid(payTx, paymentMethodPick, grandTotal, discountAmt, discountReasonInput, {
-                        baseAmount: grandTotal,
-                        baseMethod: paymentMethodPick,
-                        addonAmount: 0,
-                        addonMethod: paymentMethodPick,
+                        legs: [{ method: paymentMethodPick, amount: grandTotal }],
                         cashReceived: recVal > 0 ? recVal : undefined,
                         changeAmt: recVal > 0 ? changeVal : undefined,
                       }, mergedAddons)
@@ -4638,9 +5035,11 @@ export default function App() {
                     transition: 'all 0.15s ease',
                   }}
                 >
-                  {actionLoading ? 'Processing...' : hasSplit
-                    ? (remainingToPay > 0 ? `Pay Add-ons ${fmtRp(remainingToPay)}` : `Confirm ${fmtRp(grandTotal)}`)
-                    : `Pay ${fmtRp(grandTotal)}`
+                  {actionLoading ? 'Processing...' : paySplitMode
+                    ? `Konfirmasi Split ${fmtRp(grandTotal)}`
+                    : hasOnlinePrepaid
+                      ? (remainingToPay > 0 ? `Pay Add-ons ${fmtRp(remainingToPay)}` : `Confirm ${fmtRp(grandTotal)}`)
+                      : `Pay ${fmtRp(grandTotal)}`
                   }
                 </button>
               </div>
@@ -4659,11 +5058,25 @@ export default function App() {
         const igDmUrl = igHandle ? `https://ig.me/m/${igHandle}` : ''
         const receiptLineItems = calcLineItems(reg)
         const receiptSubtotal = receiptLineItems.reduce((s, i) => s + i.price, 0)
-        const splitParsed = parseSplitNote(tx.discount_reason)
+        const splitLegs = parseSplitNote(tx.discount_reason)
+        const txPaymentLegs = getTxPaymentLegs(tx)
         const cashNote = parsePaymentCashNote(tx.discount_reason)
-        const splitNote = splitParsed
-          ? `${splitParsed.baseMethod} ${fmtRp(splitParsed.baseAmount)} + ${splitParsed.addonMethod} ${fmtRp(splitParsed.addonAmount)}`
+        const splitNote = splitLegs
+          ? splitLegs.map(l => `${formatMethodShort(l.method)} ${fmtRp(l.amount)}`).join(' + ')
           : null
+
+        // Draft add-ons price diff (for post-payment add-on purchases with separate payment method!)
+        const draftSelectedArr: string[] = []
+        Object.entries(txEditAddons).forEach(([name, qty]) => {
+          for (let i = 0; i < qty; i++) draftSelectedArr.push(name)
+        })
+        const savedSelectedArr = (reg?.addons as BookingAddons | null)?.selected_addons ?? []
+        const addonsDirty = JSON.stringify([...draftSelectedArr].sort()) !== JSON.stringify([...savedSelectedArr].sort())
+        const draftItems = reg ? calcBookingLineItems(products, { ...(reg.addons as BookingAddons | null), selected_addons: draftSelectedArr }) : []
+        const draftTotal = draftItems.reduce((s, i) => s + i.price, 0)
+        const draftNet = Math.max(0, draftTotal - (tx.discount_amount ?? 0))
+        const alreadyPaidTotal = txPaymentLegs.reduce((s, l) => s + l.amount, 0)
+        const addonsPriceDelta = addonsDirty ? draftNet - alreadyPaidTotal : 0
 
         const downloadReceiptPng = async () => {
           if (!receiptRef.current) return
@@ -4721,12 +5134,12 @@ export default function App() {
                     <p style={{ fontSize: 20, fontWeight: 800, color: '#A8C5A0', margin: 0 }}>{fmtRp(tx.total_amount - tx.discount_amount)}</p>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'flex-end', marginTop: 2 }}>
                       {tx.discount_amount > 0 && <span style={{ fontSize: 10, color: '#C89696' }}>−{fmtRp(tx.discount_amount)} disc.</span>}
-                      <StatusPill label={tx.payment_method ?? 'PAID'} color="#A8C5A0" />
+                      <StatusPill label={formatTxPaymentBadge(tx)} color="#A8C5A0" />
                     </div>
                   </div>
                 </div>
                 {splitNote && (
-                  <p style={{ fontSize: 10, color: 'rgba(255,255,255,0.25)', marginTop: 6, textAlign: 'center' }}>Split: {splitNote}</p>
+                  <p style={{ fontSize: 11, color: '#E0B88A', marginTop: 6, textAlign: 'center', fontWeight: 600 }}>Split: {splitNote}</p>
                 )}
               </div>
 
@@ -4761,30 +5174,56 @@ export default function App() {
                 </div>
                 <div style={{ background: 'rgba(255,255,255,0.02)', borderRadius: 14, padding: '14px 16px', border: '0.5px solid rgba(255,255,255,0.07)', display: 'flex', flexDirection: 'column', gap: 12 }}>
 
-                  {/* Payment method */}
+                  {/* Payment method / Payment Ledger */}
                   <div>
-                    <p style={{ fontSize: 10, fontWeight: 700, color: 'rgba(255,255,255,0.3)', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: 6 }}>Metode Bayar</p>
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      {(['CASH', 'TRANSFER', 'QRIS', 'ONLINE_QRIS'] as PaymentMethod[]).map(m => {
-                        const labels: Record<PaymentMethod, string> = { CASH: '💵 Cash', TRANSFER: '🏦 Transfer', QRIS: '📱 QRIS', ONLINE_QRIS: '🌐 Online QRIS' }
-                        const active = txEditMethod === m
-                        return (
-                          <button key={m}
-                            onClick={() => {
-                              setTxEditMethod(m)
-                              saveTxEdit(tx.id, { payment_method: m })
-                            }}
-                            style={{
-                              border: `1px solid ${active ? 'rgba(168,197,160,0.5)' : 'rgba(255,255,255,0.1)'}`,
-                              borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer',
-                              background: active ? 'rgba(168,197,160,0.15)' : 'rgba(255,255,255,0.04)',
-                              color: active ? '#A8C5A0' : 'rgba(255,255,255,0.4)',
-                              transition: 'all 0.15s',
-                            }}
-                          >{labels[m]}</button>
-                        )
-                      })}
-                    </div>
+                    <p style={{ fontSize: 10, fontWeight: 700, color: 'rgba(255,255,255,0.3)', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: 6 }}>
+                      {splitLegs ? 'Riwayat Pembayaran (Split)' : 'Metode Bayar'}
+                    </p>
+                    {splitLegs ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        {splitLegs.map((leg, idx) => (
+                          <div key={idx} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '7px 10px', borderRadius: 10, background: 'rgba(255,255,255,0.04)', border: '0.5px solid rgba(255,255,255,0.08)' }}>
+                            <select
+                              value={leg.method}
+                              onChange={e => {
+                                const updatedLegs = splitLegs.map((l, i) => i === idx ? { ...l, method: e.target.value as PaymentMethod } : l)
+                                const nextReason = buildDiscountReason(txEditDiscountReason, updatedLegs, cashNote)
+                                saveTxEdit(tx.id, { payment_method: updatedLegs[0].method, discount_reason: nextReason })
+                              }}
+                              style={{ background: '#2C2C2E', color: '#fff', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, padding: '4px 8px', fontSize: 12, fontWeight: 600 }}
+                            >
+                              <option value="ONLINE_QRIS">🌐 Online QRIS</option>
+                              <option value="CASH">💵 Cash</option>
+                              <option value="QRIS">📱 QRIS</option>
+                              <option value="TRANSFER">🏦 Transfer</option>
+                            </select>
+                            <span style={{ fontSize: 13, fontWeight: 700, color: '#A8C5A0' }}>{fmtRp(leg.amount)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {(['CASH', 'TRANSFER', 'QRIS', 'ONLINE_QRIS'] as PaymentMethod[]).map(m => {
+                          const labels: Record<PaymentMethod, string> = { CASH: '💵 Cash', TRANSFER: '🏦 Transfer', QRIS: '📱 QRIS', ONLINE_QRIS: '🌐 Online QRIS' }
+                          const active = txEditMethod === m
+                          return (
+                            <button key={m}
+                              onClick={() => {
+                                setTxEditMethod(m)
+                                saveTxEdit(tx.id, { payment_method: m })
+                              }}
+                              style={{
+                                border: `1px solid ${active ? 'rgba(168,197,160,0.5)' : 'rgba(255,255,255,0.1)'}`,
+                                borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                                background: active ? 'rgba(168,197,160,0.15)' : 'rgba(255,255,255,0.04)',
+                                color: active ? '#A8C5A0' : 'rgba(255,255,255,0.4)',
+                                transition: 'all 0.15s',
+                              }}
+                            >{labels[m]}</button>
+                          )
+                        })}
+                      </div>
+                    )}
                   </div>
 
                   {/* Discount */}
@@ -4799,9 +5238,9 @@ export default function App() {
                         setTxEditDiscount(val)
                         const amt = parseInt(val, 10) || 0
                         if (amt === 0) {
-                          saveTxEdit(tx.id, { discount_amount: 0, discount_reason: null }, 400)
+                          saveTxEdit(tx.id, { discount_amount: 0, discount_reason: buildDiscountReason(null, splitLegs, cashNote) }, 400)
                         } else if (txEditDiscountReason.trim()) {
-                          saveTxEdit(tx.id, { discount_amount: amt, discount_reason: txEditDiscountReason.trim() }, 400)
+                          saveTxEdit(tx.id, { discount_amount: amt, discount_reason: buildDiscountReason(txEditDiscountReason.trim(), splitLegs, cashNote) }, 400)
                         }
                       }}
                       style={{ width: '100%', padding: '8px 12px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(255,255,255,0.04)', color: '#fff', fontSize: 13, fontWeight: 600, outline: 'none', boxSizing: 'border-box' }}
@@ -4823,7 +5262,7 @@ export default function App() {
                           setTxEditDiscountReason(reason)
                           const amt = parseInt(txEditDiscount, 10) || 0
                           if (reason.trim() && amt > 0) {
-                            saveTxEdit(tx.id, { discount_amount: amt, discount_reason: reason.trim() }, 400)
+                            saveTxEdit(tx.id, { discount_amount: amt, discount_reason: buildDiscountReason(reason.trim(), splitLegs, cashNote) }, 400)
                           }
                         }}
                         style={{ width: '100%', padding: '8px 12px', borderRadius: 10, border: `1px solid ${txEditDiscountReason.trim() ? 'rgba(255,255,255,0.1)' : 'rgba(200,150,150,0.4)'}`, background: 'rgba(255,255,255,0.04)', color: '#fff', fontSize: 13, outline: 'none', boxSizing: 'border-box' }}
@@ -4834,10 +5273,12 @@ export default function App() {
                     </div>
                   )}
 
-                  {/* Add-ons — edit selected_addons di registrasi terkait */}
+                  {/* Add-ons — tambah/ubah add-on + catat pembayaran tambahan (Cash / QRIS / Transfer) */}
                   {products.filter(p => p.is_addon && p.is_active).length > 0 && reg && (
                     <div>
-                      <p style={{ fontSize: 10, fontWeight: 700, color: 'rgba(255,255,255,0.3)', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: 6 }}>Add-ons</p>
+                      <p style={{ fontSize: 10, fontWeight: 700, color: 'rgba(255,255,255,0.3)', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: 6 }}>
+                        Tambah / Ubah Add-on
+                      </p>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                         {products.filter(p => p.is_addon && p.is_active).map(addon => {
                           const qty = txEditAddons[addon.nama] || 0
@@ -4846,27 +5287,103 @@ export default function App() {
                               <span style={{ flex: 1, fontSize: 13, color: qty > 0 ? '#A8C5A0' : 'rgba(255,255,255,0.5)', fontWeight: qty > 0 ? 600 : 400 }}>{addon.nama}</span>
                               <button
                                 disabled={qty <= 0}
-                                onClick={() => {
-                                  const next = { ...txEditAddons, [addon.nama]: Math.max(0, qty - 1) }
-                                  setTxEditAddons(next)
-                                  saveTxRegAddons(reg.id, next, reg.addons as BookingAddons | null)
-                                }}
+                                onClick={() => setTxEditAddons(prev => ({ ...prev, [addon.nama]: Math.max(0, qty - 1) }))}
                                 style={{ width: 28, height: 28, borderRadius: 8, border: 'none', background: 'rgba(255,255,255,0.08)', color: '#fff', fontSize: 16, fontWeight: 700, cursor: qty > 0 ? 'pointer' : 'not-allowed', opacity: qty > 0 ? 1 : 0.3 }}
                               >−</button>
                               <span style={{ minWidth: 22, textAlign: 'center', fontSize: 14, fontWeight: 700, color: '#fff' }}>{qty}</span>
                               <button
-                                disabled={qty >= 10}
-                                onClick={() => {
-                                  const next = { ...txEditAddons, [addon.nama]: qty + 1 }
-                                  setTxEditAddons(next)
-                                  saveTxRegAddons(reg.id, next, reg.addons as BookingAddons | null)
-                                }}
-                                style={{ width: 28, height: 28, borderRadius: 8, border: 'none', background: 'rgba(255,255,255,0.08)', color: '#fff', fontSize: 16, fontWeight: 700, cursor: qty < 10 ? 'pointer' : 'not-allowed', opacity: qty < 10 ? 1 : 0.3 }}
+                                disabled={qty >= 20}
+                                onClick={() => setTxEditAddons(prev => ({ ...prev, [addon.nama]: qty + 1 }))}
+                                style={{ width: 28, height: 28, borderRadius: 8, border: 'none', background: 'rgba(255,255,255,0.08)', color: '#fff', fontSize: 16, fontWeight: 700, cursor: qty < 20 ? 'pointer' : 'not-allowed', opacity: qty < 20 ? 1 : 0.3 }}
                               >+</button>
                             </div>
                           )
                         })}
                       </div>
+
+                      {/* Inline settlement box whenever add-ons changed */}
+                      {addonsDirty && (
+                        <div style={{ marginTop: 10, padding: 12, borderRadius: 12, background: addonsPriceDelta > 0 ? 'rgba(224,184,138,0.1)' : 'rgba(155,184,208,0.1)', border: `1px solid ${addonsPriceDelta > 0 ? 'rgba(224,184,138,0.35)' : 'rgba(155,184,208,0.35)'}`, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <span style={{ fontSize: 12, fontWeight: 700, color: addonsPriceDelta > 0 ? '#E0B88A' : '#9BB8D0' }}>
+                              {addonsPriceDelta > 0 ? 'Bayar Tambahan Add-on' : addonsPriceDelta < 0 ? 'Pengurangan Add-on' : 'Perubahan Add-on'}
+                            </span>
+                            <span style={{ fontSize: 15, fontWeight: 800, color: addonsPriceDelta > 0 ? '#E0B88A' : '#9BB8D0' }}>
+                              {addonsPriceDelta > 0 ? `+${fmtRp(addonsPriceDelta)}` : fmtRp(addonsPriceDelta)}
+                            </span>
+                          </div>
+
+                          {addonsPriceDelta > 0 && (
+                            <>
+                              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
+                                {(['CASH', 'QRIS', 'TRANSFER'] as PaymentMethod[]).map(m => {
+                                  const labels: Record<string, string> = { CASH: '💵 Cash', QRIS: '📱 QRIS', TRANSFER: '🏦 Transfer' }
+                                  const selected = txAddonPayMethod === m
+                                  return (
+                                    <button
+                                      key={m}
+                                      type="button"
+                                      onClick={() => { setTxAddonPayMethod(m); if (m !== 'CASH') setTxAddonCashReceived('') }}
+                                      style={{
+                                        border: `1.5px solid ${selected ? '#E0B88A' : 'rgba(255,255,255,0.1)'}`,
+                                        borderRadius: 10, padding: '8px 6px', fontSize: 12, fontWeight: 700, cursor: 'pointer',
+                                        background: selected ? 'rgba(224,184,138,0.18)' : 'rgba(255,255,255,0.04)',
+                                        color: selected ? '#fff' : 'rgba(255,255,255,0.6)',
+                                      }}
+                                    >{labels[m]}</button>
+                                  )
+                                })}
+                              </div>
+                              {txAddonPayMethod === 'CASH' && (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                  <input
+                                    type="number"
+                                    placeholder="Uang Cash Diterima (opsional)"
+                                    value={txAddonCashReceived}
+                                    onChange={e => setTxAddonCashReceived(e.target.value)}
+                                    style={{ width: '100%', padding: '7px 10px', borderRadius: 8, border: '1px solid rgba(224,184,138,0.3)', background: 'rgba(255,255,255,0.05)', color: '#fff', fontSize: 12, fontWeight: 600, boxSizing: 'border-box' }}
+                                  />
+                                  {(parseInt(txAddonCashReceived, 10) || 0) >= addonsPriceDelta && (
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: '#A8C5A0', fontWeight: 700 }}>
+                                      <span>💵 Kembalian:</span>
+                                      <span>{fmtRp((parseInt(txAddonCashReceived, 10) || 0) - addonsPriceDelta)}</span>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </>
+                          )}
+
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const resetObj: Record<string, number> = {}
+                                savedSelectedArr.forEach(name => { resetObj[name] = (resetObj[name] || 0) + 1 })
+                                setTxEditAddons(resetObj)
+                                setTxAddonCashReceived('')
+                              }}
+                              style={{ padding: '9px 12px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.12)', background: 'transparent', color: 'rgba(255,255,255,0.6)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+                            >Batal</button>
+                            <button
+                              type="button"
+                              disabled={txEditSaveState === 'saving'}
+                              onClick={() => {
+                                const rec = parseInt(txAddonCashReceived, 10) || undefined
+                                void commitTxAddonsAndPayment(tx, reg, txEditAddons, txAddonPayMethod, rec)
+                              }}
+                              style={{ flex: 1, padding: '9px 12px', borderRadius: 10, border: 'none', background: '#622128', color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+                            >
+                              {txEditSaveState === 'saving'
+                                ? 'Menyimpan...'
+                                : addonsPriceDelta > 0
+                                  ? `Simpan & Catat ${formatMethodShort(txAddonPayMethod)} (+${fmtRp(addonsPriceDelta)})`
+                                  : 'Simpan Perubahan Add-on'
+                              }
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -5021,18 +5538,27 @@ export default function App() {
                       <span>Booking Type</span>
                       <span style={{ fontWeight: 700 }}>{reg?.booking_type === 'ONLINE_QRIS' ? 'Online QRIS' : 'Keep Slot (Bayar Studio)'}</span>
                     </p>
-                    {reg?.booking_type === 'ONLINE_QRIS' && (
-                      <p style={{ margin: 0, display: 'flex', justifyContent: 'space-between' }}>
-                        <span>Online Pre-paid</span>
-                        <span>{fmtRp(splitParsed ? splitParsed.baseAmount : (tx.total_amount - tx.discount_amount))}</span>
-                      </p>
+                    {splitLegs && splitLegs.length >= 2 ? (
+                      splitLegs.map((leg, idx) => (
+                        <p key={idx} style={{ margin: 0, display: 'flex', justifyContent: 'space-between' }}>
+                          <span>{idx === 0 && leg.method === 'ONLINE_QRIS' ? 'Online Pre-paid' : `Bayar (${formatMethodShort(leg.method)})`}</span>
+                          <span style={{ fontWeight: 700 }}>{fmtRp(leg.amount)}</span>
+                        </p>
+                      ))
+                    ) : (
+                      <>
+                        {reg?.booking_type === 'ONLINE_QRIS' && (
+                          <p style={{ margin: 0, display: 'flex', justifyContent: 'space-between' }}>
+                            <span>Online Pre-paid</span>
+                            <span>{fmtRp(tx.total_amount - tx.discount_amount)}</span>
+                          </p>
+                        )}
+                        <p style={{ margin: 0, display: 'flex', justifyContent: 'space-between' }}>
+                          <span>Payment Method</span>
+                          <span style={{ fontWeight: 700 }}>{formatMethodShort(tx.payment_method ?? 'CASH')}</span>
+                        </p>
+                      </>
                     )}
-                    <p style={{ margin: 0, display: 'flex', justifyContent: 'space-between' }}>
-                      <span>Studio Settlement</span>
-                      <span style={{ fontWeight: 700 }}>
-                        {splitParsed ? `${splitParsed.addonMethod} (${fmtRp(splitParsed.addonAmount)})` : `${tx.payment_method ?? 'CASH'}`}
-                      </span>
-                    </p>
                     {cashNote?.cashReceived !== undefined && (
                       <p style={{ margin: 0, display: 'flex', justifyContent: 'space-between' }}>
                         <span>Cash Received</span>
@@ -5077,7 +5603,7 @@ export default function App() {
                 localStorage.setItem('mera_pos_crew_id', crewId);
                 const clockedCrew = crewList.find(c => c.id === crewId) ?? null;
                 if (isCafeCrew(clockedCrew)) {
-                  setView('members');
+                  setView('cafe_pos');
                 }
                 setAttendance(prev => {
                   if (prev.some(a => a.crew_id === crewId && a.status === 'ACTIVE')) return prev;

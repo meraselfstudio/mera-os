@@ -1,0 +1,989 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Crew Briefing — Méra Member Card</title>
+  <style>
+    :root {
+      --bg: #FAF8F5;
+      --surface: #FFFFFF;
+      --surface-soft: #F3EDE6;
+      --maroon: #622128;
+      --maroon-deep: #431419;
+      --wood: #2C1810;
+      --gold: #C88A2B;
+      --gold-soft: #F5D08A;
+      --text: #1D1D1F;
+      --muted: #635B57;
+      --border: rgba(98, 33, 40, 0.14);
+      --green: #0F766E;
+      --red: #B91C1C;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      background: #1A1412;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: var(--text);
+      overflow: hidden;
+    }
+
+    /* Stage */
+    .stage {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px 20px 68px;
+    }
+
+    .deck {
+      position: relative;
+      width: min(1200px, 96vw, calc((100vh - 88px) * 16 / 9));
+      aspect-ratio: 16 / 9;
+      border-radius: 20px;
+      overflow: hidden;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.55);
+      background: var(--bg);
+    }
+
+    .slide {
+      position: absolute;
+      inset: 0;
+      padding: 44px 54px 36px;
+      display: none;
+      flex-direction: column;
+      justify-content: space-between;
+      background: var(--bg);
+      overflow: hidden;
+    }
+
+    .slide.active {
+      display: flex;
+      animation: fadeIn 240ms ease;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Cover & Dark Slides */
+    .slide--cover {
+      background: linear-gradient(135deg, #3D1217 0%, #622128 52%, #2C1810 100%);
+      color: #FAF8F5;
+      justify-content: center;
+      gap: 22px;
+      padding: 56px 68px;
+    }
+
+    .slide--cover::before {
+      content: "";
+      position: absolute;
+      width: 520px;
+      height: 520px;
+      border-radius: 50%;
+      right: -130px;
+      top: -150px;
+      background: radial-gradient(circle, rgba(245, 208, 138, 0.22) 0%, transparent 70%);
+      pointer-events: none;
+    }
+
+    .slide--cover::after {
+      content: "";
+      position: absolute;
+      width: 420px;
+      height: 420px;
+      border-radius: 50%;
+      left: -120px;
+      bottom: -160px;
+      background: radial-gradient(circle, rgba(255, 255, 255, 0.08) 0%, transparent 70%);
+      pointer-events: none;
+    }
+
+    /* Slide Header */
+    .slide-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      border-bottom: 1.5px solid var(--border);
+      padding-bottom: 14px;
+      margin-bottom: 20px;
+      flex-shrink: 0;
+    }
+
+    .kicker {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--maroon);
+      margin-bottom: 4px;
+    }
+
+    .slide-title {
+      font-size: clamp(22px, 2.3vw, 31px);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      color: var(--wood);
+      line-height: 1.15;
+    }
+
+    .brand-logo {
+      height: 28px;
+      width: auto;
+      object-fit: contain;
+      opacity: 0.92;
+    }
+
+    .slide-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 16px;
+      min-height: 0;
+    }
+
+    .slide-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11.5px;
+      color: var(--muted);
+      padding-top: 10px;
+      border-top: 1px solid rgba(44, 24, 16, 0.08);
+      flex-shrink: 0;
+    }
+
+    /* Grids & Cards */
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px 20px;
+      box-shadow: 0 8px 24px rgba(44, 24, 16, 0.05);
+    }
+
+    .card--maroon {
+      background: linear-gradient(135deg, #52181E 0%, #622128 60%, #3A1A14 100%);
+      color: #FAF8F5;
+      border: none;
+      box-shadow: 0 12px 28px rgba(98, 33, 40, 0.22);
+    }
+
+    .card--soft {
+      background: var(--surface-soft);
+      border: 1px dashed rgba(98, 33, 40, 0.28);
+      border-radius: 16px;
+      padding: 14px 18px;
+    }
+
+    .card--gold {
+      background: linear-gradient(135deg, #FFFBEB 0%, #FEF3C7 100%);
+      border: 1.5px solid rgba(200, 138, 43, 0.45);
+      border-radius: 18px;
+      padding: 16px 20px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 4px 11px;
+      border-radius: 999px;
+      background: rgba(98, 33, 40, 0.1);
+      color: var(--maroon);
+    }
+
+    .badge--gold {
+      background: rgba(245, 208, 138, 0.22);
+      color: var(--gold-soft);
+      border: 1px solid rgba(245, 208, 138, 0.35);
+    }
+
+    .badge--green { background: #CCFBF1; color: #115E59; }
+    .badge--red { background: #FEE2E2; color: #991B1B; }
+
+    .price-big {
+      font-size: clamp(26px, 2.6vw, 34px);
+      font-weight: 900;
+      letter-spacing: -0.03em;
+      color: var(--maroon);
+      margin: 6px 0 4px;
+    }
+
+    .card--maroon .price-big { color: var(--gold-soft); }
+
+    h3 {
+      font-size: 16px;
+      font-weight: 800;
+      color: var(--wood);
+      margin-bottom: 6px;
+    }
+
+    .card--maroon h3 { color: #FFFFFF; }
+
+    p, li {
+      font-size: 13.5px;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+
+    .card--maroon p, .card--maroon li { color: rgba(250, 248, 245, 0.88); }
+
+    ul.clean {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    ul.clean li {
+      position: relative;
+      padding-left: 18px;
+    }
+
+    ul.clean li::before {
+      content: "•";
+      position: absolute;
+      left: 0;
+      top: 0;
+      color: var(--maroon);
+      font-weight: 900;
+    }
+
+    .card--maroon ul.clean li::before { color: var(--gold-soft); }
+
+    /* Design Preview Cards */
+    .design-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      box-shadow: 0 8px 20px rgba(44, 24, 16, 0.06);
+    }
+
+    .design-item img {
+      width: 100%;
+      aspect-ratio: 1011 / 639;
+      object-fit: cover;
+      border-radius: 10px;
+      border: 1px solid rgba(0,0,0,0.08);
+      display: block;
+    }
+
+    .design-name {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--wood);
+    }
+
+    .design-sub {
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.35;
+    }
+
+    /* Steps */
+    .step-num {
+      width: 30px;
+      height: 30px;
+      border-radius: 10px;
+      background: var(--maroon);
+      color: #FFF;
+      font-size: 14px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 8px;
+    }
+
+    /* Table */
+    table.cheat {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--surface);
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      font-size: 13px;
+    }
+
+    table.cheat th {
+      background: var(--maroon);
+      color: #FFF;
+      text-align: left;
+      padding: 10px 14px;
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    table.cheat td {
+      padding: 9px 14px;
+      border-bottom: 1px solid rgba(44, 24, 16, 0.08);
+      color: var(--text);
+    }
+
+    table.cheat tr:last-child td { border-bottom: none; }
+    table.cheat tr:nth-child(even) td { background: #FCF9F5; }
+
+    /* Controls Bar */
+    .controls {
+      position: fixed;
+      left: 50%;
+      bottom: 14px;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(28, 22, 20, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      padding: 8px 14px;
+      border-radius: 999px;
+      color: #FAF8F5;
+      backdrop-filter: blur(12px);
+      z-index: 100;
+    }
+
+    .controls button {
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #FFF;
+      font-size: 12.5px;
+      font-weight: 700;
+      padding: 6px 13px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 150ms ease;
+    }
+
+    .controls button:hover { background: var(--maroon); }
+    .controls button:disabled { opacity: 0.35; cursor: not-allowed; }
+
+    .counter {
+      font-size: 12.5px;
+      font-weight: 700;
+      min-width: 64px;
+      text-align: center;
+      color: var(--gold-soft);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .progress {
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      height: 4px;
+      background: var(--maroon);
+      transition: width 220ms ease;
+      z-index: 10;
+    }
+
+    /* Print to 16:9 PDF */
+    @media print {
+      @page { size: 1280px 720px landscape; margin: 0; }
+      html, body {
+        height: auto;
+        overflow: visible;
+        background: #FFF;
+      }
+      .controls, .progress { display: none !important; }
+      .stage {
+        position: static;
+        display: block;
+        padding: 0;
+      }
+      .deck {
+        width: 1280px;
+        aspect-ratio: auto;
+        border-radius: 0;
+        box-shadow: none;
+        overflow: visible;
+      }
+      .slide {
+        position: relative !important;
+        display: flex !important;
+        width: 1280px;
+        height: 720px;
+        page-break-after: always;
+        break-after: page;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .slide:last-child {
+        page-break-after: auto;
+        break-after: auto;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <div class="deck" id="deck">
+
+      <!-- SLIDE 1: COVER -->
+      <section class="slide slide--cover active">
+        <div style="display:flex; align-items:center; justify-content:space-between; position:relative; z-index:2;">
+          <img src="../apps/customer-portal/public/mera-logo-white.png" alt="Méra" style="height:40px; object-fit:contain;" />
+          <span class="badge badge--gold">INTERNAL CREW BRIEFING</span>
+        </div>
+
+        <div style="position:relative; z-index:2; max-width:860px; margin-top:12px;">
+          <div style="font-size:13px; font-weight:700; letter-spacing:0.16em; text-transform:uppercase; color:var(--gold-soft); margin-bottom:10px;">
+            MÉRA SELF STUDIO × MÉRA HAUSE
+          </div>
+          <h1 style="font-size:clamp(38px, 4.6vw, 58px); font-weight:900; letter-spacing:-0.03em; line-height:1.06; margin-bottom:16px;">
+            Méra Member Card
+          </h1>
+          <p style="font-size:clamp(16px, 1.6vw, 21px); color:rgba(250,248,245,0.9); line-height:1.45; max-width:680px;">
+            Panduan lengkap aturan terbaru, pilihan desain kartu, skema Dual-Stamp, serta SOP pelayanan harian untuk seluruh <strong>Crew Méra Self Studio</strong> &amp; <strong>Crew Méra Hause</strong>.
+          </p>
+        </div>
+
+        <div style="display:flex; gap:12px; flex-wrap:wrap; position:relative; z-index:2; margin-top:16px;">
+          <span style="padding:8px 16px; border-radius:999px; background:rgba(255,255,255,0.12); font-size:13px; font-weight:700;">
+            ✨ Makin sering FOTO, makin sering NGOPI, makin HEMAT
+          </span>
+          <span style="padding:8px 16px; border-radius:999px; background:rgba(245,208,138,0.18); color:var(--gold-soft); font-size:13px; font-weight:700;">
+            Revisi Rules &amp; T&amp;C Terbaru
+          </span>
+        </div>
+      </section>
+
+      <!-- SLIDE 2: OVERVIEW & HARGA -->
+      <section class="slide">
+        <div class="slide-header">
+          <div>
+            <div class="kicker">01 · OVERVIEW &amp; PRICING</div>
+            <h2 class="slide-title">Biaya Keanggotaan, Masa Aktif &amp; Aturan Renewal</h2>
+          </div>
+          <img src="../apps/customer-portal/public/mera-logo-maroon.png" alt="Méra" class="brand-logo" />
+        </div>
+
+        <div class="slide-body">
+          <div class="grid-3">
+            <div class="card card--maroon">
+              <span class="badge badge--gold">Member Baru</span>
+              <div class="price-big">Rp 50.000</div>
+              <h3>Masa Aktif 90 Hari</h3>
+              <p>Dihitung sejak tanggal aktivasi oleh kru. Langsung dapat bonus awal stamp &amp; gratis 5 menit sesi foto profil.</p>
+            </div>
+
+            <div class="card">
+              <span class="badge badge--green">Early Renewal</span>
+              <div class="price-big">Rp 30.000</div>
+              <h3>Perpanjang +90 Hari</h3>
+              <p>Untuk member yang memperpanjang <strong>sebelum</strong> masa aktifnya habis. Masa aktif ditambahkan dari tanggal berakhir sebelumnya.</p>
+            </div>
+
+            <div class="card">
+              <span class="badge">Standard Renewal</span>
+              <div class="price-big">Rp 40.000</div>
+              <h3>Perpanjang +90 Hari</h3>
+              <p>Untuk member yang memperpanjang <strong>setelah</strong> masa aktifnya berakhir (<em>expired</em>). Aktif kembali 90 hari sejak renewal.</p>
+            </div>
+          </div>
+
+          <div class="card--gold">
+            <div style="display:flex; align-items:flex-start; gap:14px;">
+              <div style="font-size:24px; line-height:1;">🔄</div>
+              <div>
+                <h3 style="color:#78350F; margin-bottom:4px;">Aturan Stamp Saat Renewal (PENTING!)</h3>
+                <p style="color:#78350F; font-size:13.5px;">
+                  Setiap kali member melakukan <strong>renewal</strong>, member otomatis mendapat <strong>jatah slot stamp baru (kosong lagi)</strong> untuk periode berikutnya.
+                  Namun, <strong>jika masih ada stamp tersisa dari periode sebelumnya, stamp tersebut TIDAK HANGUS</strong> — tetap bisa digunakan dan diteruskan sampai target terpenuhi.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="slide-footer">
+          <span>Méra Member Card · Crew Briefing</span>
+          <span>Kode unik member: MERA-26-XXXX · Login tanpa password (IG/Kode + Tanggal Lahir)</span>
+        </div>
+      </section>
+
+      <!-- SLIDE 3: 4 DESAIN KARTU BARU -->
+      <section class="slide">
+        <div class="slide-header">
+          <div>
+            <div class="kicker">02 · CARD DESIGN SELECTION</div>
+            <h2 class="slide-title">4 Pilihan Desain Kartu Baru (Bolak-Balik)</h2>
+          </div>
+          <img src="../apps/customer-portal/public/mera-logo-maroon.png" alt="Méra" class="brand-logo" />
+        </div>
+
+        <div class="slide-body">
+          <div class="grid-4">
+            <div class="design-item">
+              <img src="briefing-assets/design-page-1.png" alt="Minimalist Light" />
+              <div class="design-name">1. Minimalist Light</div>
+              <div class="design-sub">Kertas putih bertekstur, header hitam, stempel merah, stamp kotak.</div>
+            </div>
+            <div class="design-item">
+              <img src="briefing-assets/design-page-3.png" alt="Minimalist Dark" />
+              <div class="design-name">2. Minimalist Dark</div>
+              <div class="design-sub">Kertas hitam/charcoal, header maroon, stempel putih, stamp kotak.</div>
+            </div>
+            <div class="design-item">
+              <img src="briefing-assets/design-page-5.png" alt="Vintage Light" />
+              <div class="design-name">3. Vintage Light</div>
+              <div class="design-sub">Krem vintage, header gradasi merah–maroon, stamp lingkaran maroon.</div>
+            </div>
+            <div class="design-item">
+              <img src="briefing-assets/design-page-7.png" alt="Vintage Dark" />
+              <div class="design-name">4. Vintage Dark</div>
+              <div class="design-sub">Noir/navy vintage, header gradasi merah–maroon, stamp lingkaran putih.</div>
+            </div>
+          </div>
+
+          <div class="card--soft" style="display:flex; align-items:center; justify-content:space-between; gap:16px;">
+            <div>
+              <strong style="color:var(--maroon); font-size:13.5px;">Seluruh desain lama diganti dengan 4 desain ini.</strong>
+              <p style="margin-top:2px; font-size:12.5px;">
+                Sisi depan menampilkan Foto Profil, Nama, `@username`, Tanggal Lahir, Valid Until, Signature &amp; QR Code. Sisi belakang menampilkan <strong>Studio Stamp (5)</strong> &amp; <strong>Café Stamp (10)</strong> dengan teks aturan baru: <em>Min. 50K (+1) · Min. 150K (+2)</em>.
+              </p>
+            </div>
+            <img src="briefing-assets/design-page-2.png" alt="Sisi Belakang Stamp Collection" style="height:78px; border-radius:8px; border:1px solid var(--border); flex-shrink:0;" />
+          </div>
+        </div>
+
+        <div class="slide-footer">
+          <span>Méra Member Card · Crew Briefing</span>
+          <span>Customer memilih desain saat pendaftaran; kru juga bisa mencetak versi fisik 4R dari POS</span>
+        </div>
+      </section>
+
+      <!-- SLIDE 4: WELCOME PERKS & BENEFIT STUDIO -->
+      <section class="slide">
+        <div class="slide-header">
+          <div>
+            <div class="kicker">03 · STUDIO BENEFITS</div>
+            <h2 class="slide-title">Welcome Perks &amp; Benefit Harian Méra Self Studio</h2>
+          </div>
+          <img src="../apps/customer-portal/public/mera-logo-maroon.png" alt="Méra" class="brand-logo" />
+        </div>
+
+        <div class="slide-body">
+          <div class="grid-2">
+            <div class="card">
+              <span class="badge badge--green">Bonus Awal Aktivasi</span>
+              <h3 style="margin-top:10px; font-size:18px;">Welcome Perks (Member Baru)</h3>
+              <p style="margin-bottom:12px;">Langsung aktif begitu pembayaran Rp 50.000 diverifikasi kru:</p>
+              <ul class="clean">
+                <li><strong>+2 Stamp Méra Hause</strong> (langsung terisi 2/10).</li>
+                <li><strong>+1 Stamp Méra Self Studio</strong> (langsung terisi 1/5).</li>
+                <li><strong>Gratis 5 Menit Sesi Foto Profil</strong> untuk foto avatar resmi Member Card (1x klaim).</li>
+              </ul>
+            </div>
+
+            <div class="card card--maroon">
+              <span class="badge badge--gold">Maks. 1x / Hari</span>
+              <h3 style="margin-top:10px; font-size:18px;">Benefit Harian Méra Self Studio</h3>
+              <p style="margin-bottom:12px;">Khusus <strong>paket studio reguler</strong> (bukan Pas Photo / print-only):</p>
+              <ul class="clean">
+                <li><strong>Weekday (Senin – Kamis):</strong> Pilih salah satu — <strong>Gratis +5 Menit</strong> tambahan waktu sesi foto <strong>ATAU</strong> <strong>Gratis 1 Print</strong>.</li>
+                <li><strong>Weekend (Jumat – Minggu):</strong> <strong>Gratis 1 Print</strong>.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="card--soft">
+            <strong style="color:var(--wood); font-size:13px;">📌 Catatan untuk Crew:</strong>
+            <span style="font-size:13px; color:var(--muted);">
+              Pastikan setiap klaim benefit harian studio dicatat di POS Dashboard agar batas <strong>maksimal 1x/hari</strong> terjaga. Benefit <em>Review + Follow</em> sudah tidak termasuk dalam benefit Member Card.
+            </span>
+          </div>
+        </div>
+
+        <div class="slide-footer">
+          <span>Méra Member Card · Crew Briefing</span>
+          <span>Pembagian hari (WIB): Weekday = Senin–Kamis · Weekend = Jumat–Minggu</span>
+        </div>
+      </section>
+
+      <!-- SLIDE 5: BENEFIT KAFE & BENEFIT SPESIAL -->
+      <section class="slide">
+        <div class="slide-header">
+          <div>
+            <div class="kicker">04 · CAFÉ &amp; SPECIAL PERKS</div>
+            <h2 class="slide-title">Benefit Méra Hause &amp; Benefit Spesial Member</h2>
+          </div>
+          <img src="../apps/customer-portal/public/mera-logo-maroon.png" alt="Méra" class="brand-logo" />
+        </div>
+
+        <div class="slide-body">
+          <div class="grid-3">
+            <div class="card card--maroon">
+              <div style="font-size:28px; margin-bottom:8px;">☕</div>
+              <h3>Diskon 10% Méra Hause</h3>
+              <p style="margin-bottom:10px;">Berlaku <strong>setiap hari</strong> untuk transaksi di Méra Hause.</p>
+              <ul class="clean">
+                <li>Berlaku untuk <strong>1 struk utama per kunjungan</strong>.</li>
+                <li><strong>No split bills</strong> (tidak berlaku pisah nota).</li>
+              </ul>
+            </div>
+
+            <div class="card">
+              <div style="font-size:28px; margin-bottom:8px;">🎂</div>
+              <h3>Birthday Treat</h3>
+              <p style="margin-bottom:10px;">Gratis sesi foto / treat ulang tahun khusus member (1x klaim).</p>
+              <ul class="clean">
+                <li>Periode klaim: <strong>H-3 s/d H+3</strong> dari tanggal lahir terdaftar.</li>
+                <li><strong>WAJIB verifikasi KTP / SIM / Kartu Pelajar</strong> di kasir.</li>
+              </ul>
+            </div>
+
+            <div class="card">
+              <div style="font-size:28px; margin-bottom:8px;">🎉</div>
+              <h3>Special Event</h3>
+              <p style="margin-bottom:10px;"><strong>Diskon eksklusif khusus member</strong> untuk menyewa layanan <strong>Photobooth Méra</strong>.</p>
+              <ul class="clean">
+                <li>Berlaku untuk acara pribadi member (ultah, wedding, gathering, dll.).</li>
+                <li>Status kartu wajib <strong>AKTIF</strong>; konfirmasi jadwal &amp; promo via tim Méra.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="slide-footer">
+          <span>Méra Member Card · Crew Briefing</span>
+          <span>Selalu pastikan status member AKTIF dengan Live Clock WIB sebelum memberikan diskon/treat</span>
+        </div>
+      </section>
+
+      <!-- SLIDE 6: DUAL-STAMP & MILESTONE -->
+      <section class="slide">
+        <div class="slide-header">
+          <div>
+            <div class="kicker">05 · DUAL-STAMP SYSTEM</div>
+            <h2 class="slide-title">Aturan Dual-Stamp &amp; Hadiah Milestone</h2>
+          </div>
+          <img src="../apps/customer-portal/public/mera-logo-maroon.png" alt="Méra" class="brand-logo" />
+        </div>
+
+        <div class="slide-body">
+          <div class="grid-2">
+            <div class="card">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <span class="badge">Studio Stamp</span>
+                <strong style="color:var(--maroon); font-size:13px;">Target: 5 Stamp</strong>
+              </div>
+              <h3>Méra Self Studio</h3>
+              <ul class="clean" style="margin-top:8px;">
+                <li><strong>+1 Stamp per sesi foto</strong> (berlaku sama untuk Weekday maupun Weekend).</li>
+                <li>Dicatat langsung oleh kru Studio di POS Dashboard.</li>
+                <li><strong>Hadiah di Stamp ke-5:</strong> <strong>Free Sesi Foto + Free Produk Méra Hause</strong>.</li>
+              </ul>
+            </div>
+
+            <div class="card">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <span class="badge">Café Stamp</span>
+                <strong style="color:var(--maroon); font-size:13px;">Target: 10 Stamp</strong>
+              </div>
+              <h3>Méra Hause (Kafe)</h3>
+              <ul class="clean" style="margin-top:8px;">
+                <li>Berlaku sama <strong>Weekday &amp; Weekend</strong> (via <strong>verifikasi foto struk</strong>):
+                  <br/>• Min. pembelian <strong>Rp 50.000</strong> (1 struk) → <strong>+1 Stamp</strong>
+                  <br/>• Min. pembelian <strong>Rp 150.000</strong> (1 struk) → <strong>+2 Stamp</strong>
+                </li>
+                <li><strong>Hadiah di Stamp ke-10:</strong> <strong>Free Sesi Foto + Free Produk Méra Hause</strong>.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="card card--maroon" style="padding:16px 22px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;">
+              <div>
+                <span class="badge badge--gold" style="margin-bottom:6px;">★ FULL COLLECTION / VIP PRIZE</span>
+                <h3 style="margin-bottom:4px;">Jika Semua Stamp Terkumpul (5/5 Studio + 10/10 Café)</h3>
+                <p>
+                  Selain hadiah <strong>Free Sesi Foto</strong> &amp; <strong>Free Produk Méra Hause</strong> dari masing-masing milestone, member mendapat <strong>tambahan hadiah Merch Eksklusif Méra</strong> + <strong>Badge Méra Member VIP</strong>!
+                </p>
+              </div>
+              <div style="font-size:34px; flex-shrink:0;">🎁✨</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="slide-footer">
+          <span>Méra Member Card · Crew Briefing</span>
+          <span>Pembelian di bawah Rp 50.000 di Méra Hause belum mendapatkan stamp</span>
+        </div>
+      </section>
+
+      <!-- SLIDE 7: ALUR PENDAFTARAN & AKTIVASI -->
+      <section class="slide">
+        <div class="slide-header">
+          <div>
+            <div class="kicker">06 · ONBOARDING FLOW</div>
+            <h2 class="slide-title">Alur Pendaftaran &amp; Aktivasi Member</h2>
+          </div>
+          <img src="../apps/customer-portal/public/mera-logo-maroon.png" alt="Méra" class="brand-logo" />
+        </div>
+
+        <div class="slide-body">
+          <div class="grid-4">
+            <div class="card">
+              <div class="step-num">1</div>
+              <h3>Pendaftaran</h3>
+              <p>Customer daftar mandiri di <strong>/member</strong> (pilih desain, isi nama, IG, tanggal lahir) — <em>atau</em> dibantu kru langsung di POS (<strong>+ Member Baru</strong>).</p>
+            </div>
+            <div class="card">
+              <div class="step-num">2</div>
+              <h3>Pembayaran Rp 50K</h3>
+              <p>Bayar langsung di kasir (tunjukkan QR kartu) <em>atau</em> scan QRIS dinamis lalu kirim bukti ke <strong>IG DM @mera.selfstudio</strong>.</p>
+            </div>
+            <div class="card">
+              <div class="step-num">3</div>
+              <h3>Aktivasi di POS</h3>
+              <p>Kru cek pembayaran → klik <strong>Aktifkan (90 Hari)</strong> di POS &amp; pilih lokasi pengaktif (<em>Crew Studio / Crew Hause</em>).</p>
+            </div>
+            <div class="card">
+              <div class="step-num">4</div>
+              <h3>Foto Profil &amp; Handover</h3>
+              <p>Arahkan klaim <strong>Free 5 Menit Foto Profil</strong> untuk avatar resmi, lalu kirim link kartu &amp; dashboard ke customer.</p>
+            </div>
+          </div>
+
+          <div class="card--soft">
+            <strong style="color:var(--maroon); font-size:13px;">💡 Tips Upselling untuk Crew:</strong>
+            <span style="font-size:13px; color:var(--muted);">
+              Saat customer booking studio atau jajan di kafe, ingatkan bahwa dengan <strong>Rp 50.000</strong> langsung dapat <strong>+2 Stamp Kafe, +1 Stamp Studio, Diskon 10% Kafe tiap hari, dan Free +5 Menit / 1 Print</strong>!
+            </span>
+          </div>
+        </div>
+
+        <div class="slide-footer">
+          <span>Méra Member Card · Crew Briefing</span>
+          <span>Menu POS: Tab "Méra Member Card" → Data Member &amp; Verifikasi Struk</span>
+        </div>
+      </section>
+
+      <!-- SLIDE 8: SOP HARIAN CREW STUDIO VS CREW HAUSE -->
+      <section class="slide">
+        <div class="slide-header">
+          <div>
+            <div class="kicker">07 · DAILY OPERATIONS</div>
+            <h2 class="slide-title">Pembagian Tugas Harian: Crew Studio vs Crew Hause</h2>
+          </div>
+          <img src="../apps/customer-portal/public/mera-logo-maroon.png" alt="Méra" class="brand-logo" />
+        </div>
+
+        <div class="slide-body">
+          <div class="grid-2">
+            <div class="card">
+              <span class="badge">Crew Méra Self Studio</span>
+              <h3 style="margin-top:10px; font-size:18px;">Checklist Harian Studio</h3>
+              <ul class="clean" style="margin-top:10px;">
+                <li><strong>Validasi Kartu:</strong> Cek halaman asli &amp; pastikan <strong>Live Clock WIB bergerak</strong> (tolak screenshot).</li>
+                <li><strong>Benefit Harian:</strong> Catat di POS — Weekday pilih <em>+5 Menit</em> ATAU <em>1 Print</em>; Weekend <em>1 Print</em> (khusus paket reguler, maks 1x/hari).</li>
+                <li><strong>Tambah Stamp:</strong> Klik <strong>+1 Stamp Studio</strong> di POS setiap selesai 1 sesi foto.</li>
+                <li><strong>Birthday &amp; Welcome Photo:</strong> Cek KTP/SIM/Kartu Pelajar untuk Birthday Treat; fasilitasi 5 menit foto profil resmi untuk member baru.</li>
+              </ul>
+            </div>
+
+            <div class="card">
+              <span class="badge badge--green">Crew Méra Hause</span>
+              <h3 style="margin-top:10px; font-size:18px;">Checklist Harian Kafe</h3>
+              <ul class="clean" style="margin-top:10px;">
+                <li><strong>Validasi Kartu:</strong> Cek halaman asli &amp; pastikan <strong>Live Clock WIB bergerak</strong> (tolak screenshot).</li>
+                <li><strong>Diskon 10%:</strong> Berikan diskon 10% untuk <strong>1 struk utama per kunjungan</strong> (<em>no split bills</em>).</li>
+                <li><strong>Verifikasi Foto Struk:</strong> Cek tab <em>Verifikasi Struk</em> di POS → pastikan struk hari ini (WIB), nomor struk belum pernah diklaim, lalu approve <strong>+1 (≥50K)</strong> atau <strong>+2 (≥150K)</strong>.</li>
+                <li><strong>Penukaran Hadiah:</strong> Proses <em>Free Produk Méra Hause</em> &amp; <em>Merch Eksklusif</em> sesuai catatan milestone di POS.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="slide-footer">
+          <span>Méra Member Card · Crew Briefing</span>
+          <span>Semua penambahan/koreksi stamp &amp; klaim benefit wajib tercatat di POS Dashboard</span>
+        </div>
+      </section>
+
+      <!-- SLIDE 9: ATURAN WAJIB & LARANGAN (T&C CHECKLIST) -->
+      <section class="slide">
+        <div class="slide-header">
+          <div>
+            <div class="kicker">08 · COMPLIANCE &amp; T&amp;C</div>
+            <h2 class="slide-title">Aturan Wajib &amp; Hal yang Harus Diperhatikan Crew</h2>
+          </div>
+          <img src="../apps/customer-portal/public/mera-logo-maroon.png" alt="Méra" class="brand-logo" />
+        </div>
+
+        <div class="slide-body">
+          <div class="grid-2">
+            <div class="card" style="border-left:4px solid var(--green);">
+              <span class="badge badge--green">WAJIB DILAKUKAN (DOs)</span>
+              <ul class="clean" style="margin-top:12px;">
+                <li>Cocokkan pemilik kartu (<strong>1 kartu = 1 orang</strong>, tidak bisa dipinjamkan).</li>
+                <li>Selalu periksa <strong>Live Clock WIB</strong> dan status <strong>AKTIF</strong> sebelum memberi benefit.</li>
+                <li>Cek <strong>KTP/SIM/Kartu Pelajar</strong> sebelum memberikan <em>Birthday Treat</em> (H-3 s/d H+3).</li>
+                <li>Cek tanggal &amp; nominal struk FreeKasir sebelum approve stamp kafe (<strong>≥50K = +1, ≥150K = +2</strong>).</li>
+                <li>Gunakan tombol koreksi <strong>-1 Stamp</strong> beserta alasan jelas jika terjadi salah pencet atau batal transaksi.</li>
+              </ul>
+            </div>
+
+            <div class="card" style="border-left:4px solid var(--red);">
+              <span class="badge badge--red">DILARANG / TOLAK DENGAN SOPAN (DON'Ts)</span>
+              <ul class="clean" style="margin-top:12px;">
+                <li><strong>Jangan terima screenshot</strong> kartu member untuk validasi di kasir.</li>
+                <li><strong>Jangan izinkan split bill</strong> untuk diskon 10% kafe maupun pemecahan/penggabungan struk stamp.</li>
+                <li><strong>Jangan berikan benefit harian studio</strong> untuk transaksi <em>Pas Photo</em> atau <em>print-only / add-on saja</em>.</li>
+                <li><strong>Jangan approve</strong> klaim struk kafe yang tanggalnya bukan hari ini, di bawah Rp 50.000, atau nomor struk duplikat.</li>
+                <li><strong>Jangan berikan klaim benefit harian / struk</strong> lebih dari <strong>1x dalam hari yang sama</strong>.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="slide-footer">
+          <span>Méra Member Card · Crew Briefing</span>
+          <span>Sampaikan penolakan dengan ramah sambil menjelaskan aturan T&amp;C yang berlaku</span>
+        </div>
+      </section>
+
+      <!-- SLIDE 10: QUICK CHEAT SHEET & Q&A -->
+      <section class="slide">
+        <div class="slide-header">
+          <div>
+            <div class="kicker">09 · QUICK CHEAT SHEET</div>
+            <h2 class="slide-title">Ringkasan Angka Wajib Hafal Crew &amp; Sesi Q&amp;A</h2>
+          </div>
+          <img src="../apps/customer-portal/public/mera-logo-maroon.png" alt="Méra" class="brand-logo" />
+        </div>
+
+        <div class="slide-body">
+          <table class="cheat">
+            <thead>
+              <tr>
+                <th style="width:28%;">Item</th>
+                <th>Aturan Resmi</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Harga &amp; Durasi</strong></td>
+                <td>Daftar Baru <strong>Rp 50.000</strong> · Early Renewal <strong>Rp 30.000</strong> · Standard Renewal <strong>Rp 40.000</strong> (masing-masing <strong>90 hari</strong>)</td>
+              </tr>
+              <tr>
+                <td><strong>Welcome Perks</strong></td>
+                <td><strong>+2 Stamp Kafe</strong> + <strong>+1 Stamp Studio</strong> + <strong>Gratis 5 Menit Foto Profil</strong> (1x)</td>
+              </tr>
+              <tr>
+                <td><strong>Benefit Harian Studio</strong></td>
+                <td>Weekday (Sen–Kam): <strong>+5 Menit ATAU 1 Print</strong> · Weekend (Jum–Min): <strong>1 Print</strong> (paket reguler, maks 1x/hari)</td>
+              </tr>
+              <tr>
+                <td><strong>Diskon Kafe &amp; Spesial</strong></td>
+                <td><strong>Diskon 10% Méra Hause</strong> (1 struk, no split bill) · <strong>Birthday Treat</strong> (H-3 s/d H+3 + ID) · <strong>Special Event</strong> (diskon sewa Photobooth Méra)</td>
+              </tr>
+              <tr>
+                <td><strong>Aturan Dual-Stamp</strong></td>
+                <td>Studio: <strong>+1 Stamp / sesi</strong> (target 5) · Kafe (tiap hari, foto struk): <strong>≥50K = +1</strong>, <strong>≥150K = +2</strong> (target 10)</td>
+              </tr>
+              <tr>
+                <td><strong>Milestone &amp; VIP</strong></td>
+                <td>Studio #5 / Kafe #10: <strong>Free Sesi + Free Produk Hause</strong> · Semua Penuh (5+10): <strong>+ Merch Eksklusif Méra &amp; VIP</strong></td>
+              </tr>
+              <tr>
+                <td><strong>Renewal &amp; Stamp</strong></td>
+                <td>Tiap renewal dapat <strong>slot stamp kosong baru</strong>; sisa stamp periode lama <strong>tetap berlaku &amp; diteruskan</strong></td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div style="text-align:center; padding-top:4px; font-size:14px; font-weight:700; color:var(--maroon);">
+            Ada pertanyaan dari Crew Studio atau Crew Méra Hause? Mari kita diskusikan sekarang! 🙌
+          </div>
+        </div>
+
+        <div class="slide-footer">
+          <span>Méra Member Card · Crew Briefing</span>
+          <span>Tekan tombol "Cetak / PDF" di bawah untuk menyimpan slide ke PDF 16:9</span>
+        </div>
+      </section>
+
+      <div class="progress" id="progress"></div>
+    </div>
+  </div>
+
+  <!-- Navigation Controls -->
+  <div class="controls">
+    <button type="button" id="prevBtn">← Prev</button>
+    <span class="counter" id="counter">1 / 10</span>
+    <button type="button" id="nextBtn">Next →</button>
+    <button type="button" id="fsBtn" title="Fullscreen">⛶ Fullscreen</button>
+    <button type="button" id="printBtn" title="Cetak atau Simpan sebagai PDF">🖨 Cetak / PDF</button>
+  </div>
+
+  <script>
+    const slides = Array.from(document.querySelectorAll('.slide'));
+    const counter = document.getElementById('counter');
+    const progress = document.getElementById('progress');
+    const prevBtn = document.getElementById('prevBtn');
+    const nextBtn = document.getElementById('nextBtn');
+    const fsBtn = document.getElementById('fsBtn');
+    const printBtn = document.getElementById('printBtn');
+    let current = 0;
+
+    function render(idx) {
+      current = Math.max(0, Math.min(slides.length - 1, idx));
+      slides.forEach((s, i) => s.classList.toggle('active', i === current));
+      counter.textContent = `${current + 1} / ${slides.length}`;
+      progress.style.width = `${((current + 1) / slides.length) * 100}%`;
+      prevBtn.disabled = current === 0;
+      nextBtn.disabled = current === slides.length - 1;
+    }
+
+    prevBtn.addEventListener('click', () => render(current - 1));
+    nextBtn.addEventListener('click', () => render(current + 1));
+    printBtn.addEventListener('click', () => window.print());
+    fsBtn.addEventListener('click', () => {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.();
+      } else {
+        document.exitFullscreen?.();
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') {
+        e.preventDefault();
+        render(current + 1);
+      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+        e.preventDefault();
+        render(current - 1);
+      } else if (e.key === 'Home') {
+        render(0);
+      } else if (e.key === 'End') {
+        render(slides.length - 1);
+      }
+    });
+
+    render(0);
+  </script>
+</body>
+</html>

@@ -8,6 +8,7 @@ import {
     formatMpcDateId,
     formatMpcDateSlash,
     generateMemberCode,
+    getCardDesignMeta,
     getDailyBenefitDayType,
     getEffectiveMemberStatus,
     getRenewalPrice,
@@ -17,6 +18,7 @@ import {
     MERA_CREW_LOCATIONS,
     MERA_MEMBER_STORAGE_BUCKET,
     MPC_BENEFIT_LABELS,
+    MPC_CARD_DESIGNS,
     MPC_DURATION_DAYS,
     MPC_HAUSE_STAMP_TARGET,
     MPC_PRICE_EARLY_RENEWAL,
@@ -112,7 +114,7 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
     const [newFullName, setNewFullName] = useState('')
     const [newInstagram, setNewInstagram] = useState('')
     const [newBirthDate, setNewBirthDate] = useState('')
-    const [newCardDesign, setNewCardDesign] = useState<MpcCardDesign>('identification')
+    const [newCardDesign, setNewCardDesign] = useState<MpcCardDesign>('minimalist_light')
     const [newActivatedBy, setNewActivatedBy] = useState<string>(defaultCrewLocation ?? MERA_CREW_LOCATIONS[0])
     const [newActivateNow, setNewActivateNow] = useState(true)
     const [newAvatarFile, setNewAvatarFile] = useState<File | null>(null)
@@ -363,15 +365,42 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
 
             const tierType = isPending ? 'new' : isEarlyRenewal ? 'early_renewal' : 'renewal'
 
+            const updatePayload: Record<string, unknown> = {
+                status: 'active',
+                membership_tier_type: tierType,
+                valid_from: isPending ? now.toISOString() : member.valid_from ?? now.toISOString(),
+                valid_until: nextUntil.toISOString(),
+                activated_by: isPending ? drawerActivatedBy : member.activated_by ?? drawerActivatedBy,
+            }
+
+            // On renewal: give fresh blank stamp slots while carrying over any unfinished stamps from previous period
+            if (!isPending) {
+                const carryHause =
+                    member.hause_stamps > 0 && !member.hause_10_claimed
+                        ? Math.min(MPC_HAUSE_STAMP_TARGET, (member.carry_hause_stamps ?? 0) + member.hause_stamps)
+                        : member.carry_hause_stamps ?? 0
+                const carryStudio =
+                    member.studio_stamps > 0 && !member.studio_5_claimed
+                        ? Math.min(MPC_STUDIO_STAMP_TARGET, (member.carry_studio_stamps ?? 0) + member.studio_stamps)
+                        : member.carry_studio_stamps ?? 0
+
+                Object.assign(updatePayload, {
+                    hause_stamps: 0,
+                    studio_stamps: 0,
+                    hause_10_claimed: false,
+                    studio_5_claimed: false,
+                    full_collection_claimed: false,
+                    carry_hause_stamps: carryHause,
+                    carry_studio_stamps: carryStudio,
+                    carry_hause_claimed: carryHause > 0 ? false : Boolean(member.carry_hause_claimed),
+                    carry_studio_claimed: carryStudio > 0 ? false : Boolean(member.carry_studio_claimed),
+                    renewal_count: (member.renewal_count ?? 0) + 1,
+                })
+            }
+
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const { error } = await (supabase.from('mera_members') as any)
-                .update({
-                    status: 'active',
-                    membership_tier_type: tierType,
-                    valid_from: isPending ? now.toISOString() : member.valid_from ?? now.toISOString(),
-                    valid_until: nextUntil.toISOString(),
-                    activated_by: isPending ? drawerActivatedBy : member.activated_by ?? drawerActivatedBy,
-                })
+                .update(updatePayload)
                 .eq('id', member.id)
 
             if (error) throw new Error(error.message)
@@ -380,12 +409,12 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
             if (!isPending) {
                 const renewalBenefit: MpcBenefitType = isEarlyRenewal
                     ? 'membership_early_renewal_30k'
-                    : 'membership_renewal_35k'
+                    : 'membership_renewal_40k'
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 await (supabase.from('mera_member_redemptions') as any).insert({
                     member_id: member.id,
                     benefit_type: renewalBenefit,
-                    notes: `${isEarlyRenewal ? 'Early Renewal Rp 30.000' : 'Standard Renewal Rp 35.000'} → aktif s/d ${formatMpcDateId(nextUntil.toISOString())} (${drawerActivatedBy})`,
+                    notes: `${isEarlyRenewal ? 'Early Renewal Rp 30.000' : 'Standard Renewal Rp 40.000'} → aktif s/d ${formatMpcDateId(nextUntil.toISOString())} (${drawerActivatedBy}) · Slot stamp baru aktif (sisa stamp lama tetap diteruskan)`,
                     staff_name: staffName,
                 })
             }
@@ -436,7 +465,7 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
                 .update({ card_design: nextDesign })
                 .eq('id', member.id)
             if (dbErr) throw new Error(dbErr.message)
-            showToast('ok', `Desain kartu diubah ke ${nextDesign === 'retro' ? '2. Vintage' : '1. Minimalist'}.`)
+            showToast('ok', `Desain kartu diubah ke ${getCardDesignMeta(nextDesign).label}.`)
             await loadAll()
         } catch (err) {
             showToast('err', err instanceof Error ? err.message : 'Gagal mengubah desain kartu.')
@@ -529,7 +558,9 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
             `+${gained} Stamp Studio (${member.studio_stamps} → ${nextStamps})`,
             {
                 studio_stamps: nextStamps,
-                has_vip_badge: member.has_vip_badge || nextStamps >= MPC_STUDIO_STAMP_TARGET,
+                has_vip_badge:
+                    member.has_vip_badge ||
+                    (nextStamps >= MPC_STUDIO_STAMP_TARGET && member.hause_stamps >= MPC_HAUSE_STAMP_TARGET),
             },
         )
     }
@@ -547,7 +578,9 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
             `Manual +${gained} Stamp Hause (${member.hause_stamps} → ${nextStamps})`,
             {
                 hause_stamps: nextStamps,
-                has_vip_badge: member.has_vip_badge || nextStamps >= MPC_HAUSE_STAMP_TARGET,
+                has_vip_badge:
+                    member.has_vip_badge ||
+                    (nextStamps >= MPC_HAUSE_STAMP_TARGET && member.studio_stamps >= MPC_STUDIO_STAMP_TARGET),
             },
         )
     }
@@ -1305,25 +1338,7 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
                                                         cursor: selectedMember.studio_stamps >= MPC_STUDIO_STAMP_TARGET ? 'not-allowed' : 'pointer',
                                                     }}
                                                 >
-                                                    +{recommendedStudioStamp} ({recommendedStudioStamp === 2 ? 'Weekday' : 'Weekend'})
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    disabled={busyAction !== null || selectedMember.studio_stamps >= MPC_STUDIO_STAMP_TARGET}
-                                                    onClick={() => void handleAddStudioStamp(selectedMember, recommendedStudioStamp === 2 ? 1 : 2)}
-                                                    title="Tambah manual"
-                                                    style={{
-                                                        padding: '8px 10px',
-                                                        borderRadius: 10,
-                                                        border: `1px solid ${BORDER}`,
-                                                        background: SURFACE,
-                                                        color: TEXT_MUTED,
-                                                        fontSize: 12,
-                                                        fontWeight: 700,
-                                                        cursor: selectedMember.studio_stamps >= MPC_STUDIO_STAMP_TARGET ? 'not-allowed' : 'pointer',
-                                                    }}
-                                                >
-                                                    +{recommendedStudioStamp === 2 ? 1 : 2}
+                                                    +1 Stamp / Sesi
                                                 </button>
                                             </div>
                                         </div>
@@ -1621,7 +1636,7 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
                                         </button>
                                     </div>
 
-                                    {/* Review + Follow Extra Print */}
+                                    {/* Special Event: Exclusive Photobooth Rental Discount */}
                                     <div
                                         style={{
                                             background: SURFACE_ALT,
@@ -1635,13 +1650,13 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
                                         }}
                                     >
                                         <div>
-                                            <div style={{ fontSize: 13, fontWeight: 700 }}>Free 1 Print (Review + Follow)</div>
-                                            <div style={{ fontSize: 11, color: TEXT_MUTED }}>Google Maps + Follow IG Méra</div>
+                                            <div style={{ fontSize: 13, fontWeight: 700 }}>🎉 Special Event (Sewa Photobooth)</div>
+                                            <div style={{ fontSize: 11, color: TEXT_MUTED }}>Diskon eksklusif member untuk sewa Photobooth Méra</div>
                                         </div>
                                         <button
                                             type="button"
                                             disabled={busyAction !== null}
-                                            onClick={() => void handleLogRedemption(selectedMember, 'review_follow_print')}
+                                            onClick={() => void handleLogRedemption(selectedMember, 'special_event_treat', 'Diskon eksklusif sewa Photobooth Méra')}
                                             style={{
                                                 padding: '8px 14px',
                                                 borderRadius: 10,
@@ -1654,54 +1669,48 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
                                                 flexShrink: 0,
                                             }}
                                         >
-                                            Klaim
+                                            Catat
                                         </button>
                                     </div>
                                 </div>
 
-                                {/* 3. HADIAH MILESTONE */}
+                                {/* 3. HADIAH MILESTONE & FULL COLLECTION */}
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                                     <div style={{ fontSize: 11, fontWeight: 800, color: TEXT_MUTED, letterSpacing: '0.08em' }}>
-                                        3. HADIAH MILESTONE
+                                        3. HADIAH MILESTONE &amp; FULL COLLECTION
                                     </div>
 
                                     {(
                                         [
                                             {
-                                                key: 'hause_5_claimed',
-                                                title: '☕ Hause #5 — Free 1 Minuman',
-                                                sub: 'Khusus klaim hari Weekday',
-                                                progress: `${selectedMember.hause_stamps}/5`,
-                                                claimed: selectedMember.hause_5_claimed,
-                                                ready: selectedMember.hause_stamps >= 5,
-                                                benefit: 'hause_milestone_5_weekday_drink' as MpcBenefitType,
-                                            },
-                                            {
-                                                key: 'hause_10_claimed',
-                                                title: '🎁 Hause #10 — Grand Reward + VIP',
-                                                sub: 'Free Sesi + Minuman + Merch Méra',
-                                                progress: `${selectedMember.hause_stamps}/10`,
-                                                claimed: selectedMember.hause_10_claimed,
-                                                ready: selectedMember.hause_stamps >= 10,
-                                                benefit: 'hause_milestone_10' as MpcBenefitType,
-                                            },
-                                            {
-                                                key: 'studio_3_claimed',
-                                                title: '📷 Studio #3 — Free 1 Sesi Foto',
-                                                sub: 'Paket studio reguler standar',
-                                                progress: `${selectedMember.studio_stamps}/3`,
-                                                claimed: selectedMember.studio_3_claimed,
-                                                ready: selectedMember.studio_stamps >= 3,
-                                                benefit: 'studio_milestone_3' as MpcBenefitType,
-                                            },
-                                            {
                                                 key: 'studio_5_claimed',
-                                                title: '🎁 Studio #5 — Grand Reward + VIP',
-                                                sub: 'Free Sesi + Minuman + Merch Méra',
+                                                title: '📷 Studio #5 — Free Sesi + Produk Hause',
+                                                sub: 'Hadiah akhir 5 Stamp Méra Self Studio',
                                                 progress: `${selectedMember.studio_stamps}/5`,
                                                 claimed: selectedMember.studio_5_claimed,
                                                 ready: selectedMember.studio_stamps >= 5,
                                                 benefit: 'studio_milestone_5' as MpcBenefitType,
+                                                unlockVip: false,
+                                            },
+                                            {
+                                                key: 'hause_10_claimed',
+                                                title: '☕ Kafe #10 — Free Sesi + Produk Hause',
+                                                sub: 'Hadiah akhir 10 Stamp Méra Hause (≥50K=+1, ≥150K=+2)',
+                                                progress: `${selectedMember.hause_stamps}/10`,
+                                                claimed: selectedMember.hause_10_claimed,
+                                                ready: selectedMember.hause_stamps >= 10,
+                                                benefit: 'hause_milestone_10' as MpcBenefitType,
+                                                unlockVip: false,
+                                            },
+                                            {
+                                                key: 'full_collection_claimed',
+                                                title: '🎁 Full Collection (5+10) — Merch Eksklusif + VIP',
+                                                sub: 'Bonus tambahan saat Studio (5/5) & Kafe (10/10) penuh',
+                                                progress: `${selectedMember.studio_stamps}/5 · ${selectedMember.hause_stamps}/10`,
+                                                claimed: Boolean(selectedMember.full_collection_claimed),
+                                                ready: selectedMember.studio_stamps >= 5 && selectedMember.hause_stamps >= 10,
+                                                benefit: 'full_collection_vip_merch' as MpcBenefitType,
+                                                unlockVip: true,
                                             },
                                         ] as const
                                     ).map(ms => (
@@ -1730,9 +1739,7 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
                                                 onClick={() =>
                                                     void handleLogRedemption(selectedMember, ms.benefit, `Milestone dikunci oleh ${staffName}`, {
                                                         [ms.key]: true,
-                                                        ...(ms.key === 'hause_10_claimed' || ms.key === 'studio_5_claimed'
-                                                            ? { has_vip_badge: true }
-                                                            : {}),
+                                                        ...(ms.unlockVip ? { has_vip_badge: true } : {}),
                                                     })
                                                 }
                                                 style={{
@@ -1759,6 +1766,91 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
                                             </button>
                                         </div>
                                     ))}
+
+                                    {/* Carry-over stamps from previous renewal period */}
+                                    {((selectedMember.carry_studio_stamps ?? 0) > 0 || (selectedMember.carry_hause_stamps ?? 0) > 0) && (
+                                        <div
+                                            style={{
+                                                background: 'rgba(245, 158, 11, 0.1)',
+                                                borderRadius: 14,
+                                                padding: '11px 14px',
+                                                border: '1px solid rgba(251, 191, 36, 0.35)',
+                                                display: 'flex',
+                                                flexDirection: 'column',
+                                                gap: 8,
+                                            }}
+                                        >
+                                            <div style={{ fontSize: 11, fontWeight: 800, color: '#FDE68A', letterSpacing: '0.06em' }}>
+                                                🔄 SISA STAMP PERIODE SEBELUMNYA (DITERUSKAN)
+                                            </div>
+                                            {(selectedMember.carry_studio_stamps ?? 0) > 0 && (
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 12 }}>
+                                                    <span>Studio Lama: <strong>{selectedMember.carry_studio_stamps}/5</strong></span>
+                                                    <div style={{ display: 'flex', gap: 6 }}>
+                                                        {(selectedMember.carry_studio_stamps ?? 0) < 5 && (
+                                                            <button
+                                                                type="button"
+                                                                disabled={busyAction !== null}
+                                                                onClick={() =>
+                                                                    void handleLogRedemption(selectedMember, 'studio_stamp_add', `Lanjut +1 Stamp Studio (Periode Sebelumnya)`, {
+                                                                        carry_studio_stamps: Math.min(5, (selectedMember.carry_studio_stamps ?? 0) + 1),
+                                                                    })
+                                                                }
+                                                                style={{ padding: '5px 9px', borderRadius: 8, border: 'none', background: '#10B981', color: '#06281E', fontSize: 11, fontWeight: 800, cursor: 'pointer' }}
+                                                            >
+                                                                +1
+                                                            </button>
+                                                        )}
+                                                        <button
+                                                            type="button"
+                                                            disabled={Boolean(selectedMember.carry_studio_claimed) || (selectedMember.carry_studio_stamps ?? 0) < 5 || busyAction !== null}
+                                                            onClick={() =>
+                                                                void handleLogRedemption(selectedMember, 'carry_studio_milestone_5', `Klaim Studio #5 Periode Sebelumnya oleh ${staffName}`, {
+                                                                    carry_studio_claimed: true,
+                                                                })
+                                                            }
+                                                            style={{ padding: '5px 10px', borderRadius: 8, border: 'none', background: selectedMember.carry_studio_claimed ? 'rgba(16,185,129,0.2)' : '#F5D08A', color: selectedMember.carry_studio_claimed ? '#6EE7B7' : '#2C1810', fontSize: 11, fontWeight: 800, cursor: 'pointer' }}
+                                                        >
+                                                            {selectedMember.carry_studio_claimed ? '✓ Diklaim' : 'Klaim'}
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            )}
+                                            {(selectedMember.carry_hause_stamps ?? 0) > 0 && (
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 12 }}>
+                                                    <span>Kafe Lama: <strong>{selectedMember.carry_hause_stamps}/10</strong></span>
+                                                    <div style={{ display: 'flex', gap: 6 }}>
+                                                        {(selectedMember.carry_hause_stamps ?? 0) < 10 && (
+                                                            <button
+                                                                type="button"
+                                                                disabled={busyAction !== null}
+                                                                onClick={() =>
+                                                                    void handleLogRedemption(selectedMember, 'hause_stamp_add', `Lanjut +1 Stamp Kafe (Periode Sebelumnya)`, {
+                                                                        carry_hause_stamps: Math.min(10, (selectedMember.carry_hause_stamps ?? 0) + 1),
+                                                                    })
+                                                                }
+                                                                style={{ padding: '5px 9px', borderRadius: 8, border: 'none', background: '#10B981', color: '#06281E', fontSize: 11, fontWeight: 800, cursor: 'pointer' }}
+                                                            >
+                                                                +1
+                                                            </button>
+                                                        )}
+                                                        <button
+                                                            type="button"
+                                                            disabled={Boolean(selectedMember.carry_hause_claimed) || (selectedMember.carry_hause_stamps ?? 0) < 10 || busyAction !== null}
+                                                            onClick={() =>
+                                                                void handleLogRedemption(selectedMember, 'carry_hause_milestone_10', `Klaim Kafe #10 Periode Sebelumnya oleh ${staffName}`, {
+                                                                    carry_hause_claimed: true,
+                                                                })
+                                                            }
+                                                            style={{ padding: '5px 10px', borderRadius: 8, border: 'none', background: selectedMember.carry_hause_claimed ? 'rgba(16,185,129,0.2)' : '#F5D08A', color: selectedMember.carry_hause_claimed ? '#6EE7B7' : '#2C1810', fontSize: 11, fontWeight: 800, cursor: 'pointer' }}
+                                                        >
+                                                            {selectedMember.carry_hause_claimed ? '✓ Diklaim' : 'Klaim'}
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
                             </div>
                         )}
@@ -2139,15 +2231,10 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
 
                         <div>
                             <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: TEXT_MUTED, marginBottom: 5 }}>
-                                Pilihan Desain Kartu*
+                                Pilihan Desain Kartu (4 Pilihan)*
                             </label>
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                                {(
-                                    [
-                                        { id: 'identification', label: '1. Minimalist', sub: 'Black & Paper' },
-                                        { id: 'retro', label: '2. Vintage', sub: 'Cream & Maroon' },
-                                    ] as const
-                                ).map(opt => (
+                                {MPC_CARD_DESIGNS.map(opt => (
                                     <button
                                         key={opt.id}
                                         type="button"
@@ -2163,7 +2250,7 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
                                         }}
                                     >
                                         <div style={{ fontSize: 12, fontWeight: 800 }}>{opt.label}</div>
-                                        <div style={{ fontSize: 10.5, color: TEXT_MUTED }}>{opt.sub}</div>
+                                        <div style={{ fontSize: 10.5, color: TEXT_MUTED }}>{opt.subtitle}</div>
                                     </button>
                                 ))}
                             </div>

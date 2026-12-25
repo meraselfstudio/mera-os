@@ -5,10 +5,9 @@ import QRCode from 'react-qr-code'
 import { useLanguage } from '@/lib/i18n'
 import {
     formatMpcDateSlash,
+    getCardDesignMeta,
     getDaysRemaining,
     getEffectiveMemberStatus,
-    getMemberInitials,
-    getMemberInitialsGradient,
     type MpcCardDesign,
     type MpcMember,
 } from '@mera/supabase'
@@ -65,8 +64,11 @@ export default function MeraDigitalMemberCard({
         return () => window.clearInterval(id)
     }, [])
 
-    const design: MpcCardDesign = designOverride ?? member.card_design ?? 'identification'
-    const isRetro = design === 'retro'
+    const designMeta = getCardDesignMeta(designOverride ?? member.card_design)
+    const isVintage = designMeta.isVintage
+    const isDark = designMeta.isDark
+    const inkColor = isDark ? '#FAF8F5' : isVintage ? '#272320' : '#111111'
+    const qrFgColor = isDark ? '#FAF8F5' : isVintage ? '#1B1917' : '#111111'
     const effectiveStatus = getEffectiveMemberStatus(member)
     const isPending = effectiveStatus === 'pending_payment'
     const isExpired = effectiveStatus === 'expired'
@@ -74,8 +76,6 @@ export default function MeraDigitalMemberCard({
     const cardUrl = `https://meraselfstudio.com/member/card/${member.member_code}`
     const clock = now ? formatLiveWibClock(now) : { time: '--:--:--', date: 'Loading...' }
 
-    const initials = getMemberInitials(member.full_name)
-    const initialsGradient = getMemberInitialsGradient(member.full_name)
     const dobFormatted = formatDobSlash(member.birth_date)
     const validUntilFormatted =
         member.valid_until && !isPending ? formatMpcDateSlash(member.valid_until) : 'PENDING'
@@ -159,7 +159,7 @@ export default function MeraDigitalMemberCard({
 
     return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>
-            {isRetro && (
+            {isVintage && (
                 <style>{`
                     @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap');
                 `}</style>
@@ -177,13 +177,13 @@ export default function MeraDigitalMemberCard({
                     border: '1px solid rgba(0, 0, 0, 0.12)',
                     filter: isPending ? 'saturate(0.75) opacity(0.95)' : 'none',
                     userSelect: 'none',
-                    background: isRetro ? '#F4EFE5' : '#F0EFEA',
+                    background: isDark ? '#1A1818' : isVintage ? '#F4EFE5' : '#F0EFEA',
                 }}
             >
-                {/* Exact Original Card Template Artwork (1011 × 639) */}
+                {/* Exact Card Template Artwork (1011 × 639) */}
                 <img
-                    src={isRetro ? '/card-template-2.png' : '/card-template-1.png'}
-                    alt={isRetro ? 'Méra Member Card Retro Template' : 'Méra Member Card Identification Template'}
+                    src={designMeta.templatePath}
+                    alt={`Méra Member Card — ${designMeta.shortLabel}`}
                     style={{
                         position: 'absolute',
                         inset: 0,
@@ -195,58 +195,41 @@ export default function MeraDigitalMemberCard({
                     }}
                 />
 
-                {isRetro ? (
-                    /* ── OVERLAY FOR TEMPLATE 2 (card-template-2.png) ── */
-                    <>
-                        {/* Avatar Overlay over left portrait box */}
-                        <div
-                            style={{
-                                position: 'absolute',
-                                left: '6.6%',
-                                top: '11.9%',
-                                width: '33.0%',
-                                height: '67.4%',
-                                borderRadius: '0.4cqw',
-                                overflow: 'hidden',
-                            }}
-                        >
-                            {member.avatar_url ? (
-                                <img
-                                    src={member.avatar_url}
-                                    alt={member.full_name}
-                                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                                />
-                            ) : (
-                                <div
-                                    style={{
-                                        width: '100%',
-                                        height: '100%',
-                                        background: initialsGradient,
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        fontSize: '11cqw',
-                                        fontWeight: 800,
-                                        letterSpacing: '0.06em',
-                                        color: '#FAF7F4',
-                                    }}
-                                >
-                                    {initials}
-                                </div>
-                            )}
-                        </div>
+                {/* Unified Left Portrait Avatar Box — only overlaid when member has uploaded a photo; otherwise shows the PDF template's built-in person icon */}
+                {member.avatar_url && (
+                    <div
+                        style={{
+                            position: 'absolute',
+                            left: '4.5%',
+                            top: '21.0%',
+                            width: '32.8%',
+                            height: '67.4%',
+                            borderRadius: '2.2cqw',
+                            overflow: 'hidden',
+                        }}
+                    >
+                        <img
+                            src={member.avatar_url}
+                            alt={member.full_name}
+                            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                        />
+                    </div>
+                )}
 
+                {isVintage ? (
+                    /* ── OVERLAY FOR VINTAGE LIGHT & VINTAGE DARK ── */
+                    <>
                         {/* NAME value */}
                         <div
                             style={{
                                 position: 'absolute',
-                                left: '44.5%',
-                                top: '35.2%',
+                                left: '44.8%',
+                                top: '28.0%',
                                 width: '49%',
                                 fontFamily: "'Space Mono', ui-monospace, monospace",
-                                fontSize: '3.1cqw',
+                                fontSize: '2.9cqw',
                                 fontWeight: 700,
-                                color: '#272320',
+                                color: inkColor,
                                 textTransform: 'uppercase',
                                 lineHeight: 1.15,
                                 overflow: 'hidden',
@@ -254,20 +237,20 @@ export default function MeraDigitalMemberCard({
                                 whiteSpace: 'nowrap',
                             }}
                         >
-                            {member.full_name || 'KIM'}
+                            {member.full_name || 'AJENG FEBRIA'}
                         </div>
 
                         {/* USERNAME value */}
                         <div
                             style={{
                                 position: 'absolute',
-                                left: '44.5%',
-                                top: '45.1%',
+                                left: '44.8%',
+                                top: '37.8%',
                                 width: '49%',
                                 fontFamily: "'Space Mono', ui-monospace, monospace",
-                                fontSize: '3.0cqw',
+                                fontSize: '2.8cqw',
                                 fontWeight: 700,
-                                color: '#272320',
+                                color: inkColor,
                                 textTransform: 'uppercase',
                                 lineHeight: 1.15,
                                 overflow: 'hidden',
@@ -275,20 +258,20 @@ export default function MeraDigitalMemberCard({
                                 whiteSpace: 'nowrap',
                             }}
                         >
-                            @{member.instagram_handle || 'JUHOON'}
+                            @{member.instagram_handle || 'AJENG_FEBRIAA'}
                         </div>
 
                         {/* DATE OF BIRTH value */}
                         <div
                             style={{
                                 position: 'absolute',
-                                left: '44.5%',
-                                top: '54.9%',
-                                width: '34%',
+                                left: '44.8%',
+                                top: '47.6%',
+                                width: '36%',
                                 fontFamily: "'Space Mono', ui-monospace, monospace",
-                                fontSize: '3.0cqw',
+                                fontSize: '2.8cqw',
                                 fontWeight: 700,
-                                color: '#272320',
+                                color: inkColor,
                                 lineHeight: 1.15,
                                 whiteSpace: 'nowrap',
                             }}
@@ -296,17 +279,17 @@ export default function MeraDigitalMemberCard({
                             {dobFormatted}
                         </div>
 
-                        {/* VALID UNTIL value (bottom-left below VALID UNTIL label) */}
+                        {/* VALID UNTIL value (bottom-left next to VALID UNTIL label) */}
                         <div
                             style={{
                                 position: 'absolute',
-                                left: '6.6%',
-                                top: '88.5%',
-                                width: '34%',
+                                left: '19.5%',
+                                top: '92.4%',
+                                width: '28%',
                                 fontFamily: "'Space Mono', ui-monospace, monospace",
-                                fontSize: '2.8cqw',
+                                fontSize: '2.4cqw',
                                 fontWeight: 700,
-                                color: isPending ? '#B45309' : '#272320',
+                                color: isPending ? '#F59E0B' : inkColor,
                                 lineHeight: 1.15,
                                 whiteSpace: 'nowrap',
                             }}
@@ -314,13 +297,13 @@ export default function MeraDigitalMemberCard({
                             {validUntilFormatted}
                         </div>
 
-                        {/* Bottom-Right QR Code */}
+                        {/* Bottom-Right QR Code inside rounded box */}
                         <div
                             style={{
                                 position: 'absolute',
-                                left: '82.0%',
-                                top: '70.1%',
-                                width: '11.1%',
+                                left: '82.6%',
+                                top: '72.2%',
+                                width: '10.6%',
                                 aspectRatio: '1 / 1',
                             }}
                             title={isPending ? 'Show QR at cashier to activate' : 'Scan to verify member card'}
@@ -330,81 +313,23 @@ export default function MeraDigitalMemberCard({
                                 size={256}
                                 style={{ width: '100%', height: '100%', display: 'block' }}
                                 bgColor="transparent"
-                                fgColor="#1B1917"
+                                fgColor={qrFgColor}
                             />
                         </div>
                     </>
                 ) : (
-                    /* ── OVERLAY FOR TEMPLATE 1 (card-template-1.png) ── */
+                    /* ── OVERLAY FOR MINIMALIST LIGHT & MINIMALIST DARK ── */
                     <>
-                        {/* Top-Left Avatar inside black frame */}
-                        <div
-                            style={{
-                                position: 'absolute',
-                                left: '6.9%',
-                                top: '10.4%',
-                                width: '27.7%',
-                                height: '48.8%',
-                                borderRadius: '2.0cqw',
-                                overflow: 'hidden',
-                            }}
-                        >
-                            {member.avatar_url ? (
-                                <img
-                                    src={member.avatar_url}
-                                    alt={member.full_name}
-                                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                                />
-                            ) : (
-                                <div
-                                    style={{
-                                        width: '100%',
-                                        height: '100%',
-                                        background: initialsGradient,
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        fontSize: '10cqw',
-                                        fontWeight: 800,
-                                        letterSpacing: '0.06em',
-                                        color: '#FAF7F4',
-                                    }}
-                                >
-                                    {initials}
-                                </div>
-                            )}
-                        </div>
-
-                        {/* Bottom-Left QR Code inside black square frame */}
-                        <div
-                            style={{
-                                position: 'absolute',
-                                left: '15.2%',
-                                top: '71.5%',
-                                width: '11.1%',
-                                aspectRatio: '1 / 1',
-                            }}
-                            title={isPending ? 'Show QR at cashier to activate' : 'Scan to verify member card'}
-                        >
-                            <QRCode
-                                value={cardUrl}
-                                size={256}
-                                style={{ width: '100%', height: '100%', display: 'block' }}
-                                bgColor="transparent"
-                                fgColor="#111111"
-                            />
-                        </div>
-
                         {/* Name value */}
                         <div
                             style={{
                                 position: 'absolute',
-                                left: '38.4%',
-                                top: '27.0%',
-                                width: '47.6%',
-                                fontSize: '2.85cqw',
+                                left: '48.8%',
+                                top: '22.4%',
+                                width: '46%',
+                                fontSize: '2.75cqw',
                                 fontWeight: 700,
-                                color: '#111111',
+                                color: inkColor,
                                 textAlign: 'left',
                                 lineHeight: 1.15,
                                 overflow: 'hidden',
@@ -412,19 +337,19 @@ export default function MeraDigitalMemberCard({
                                 whiteSpace: 'nowrap',
                             }}
                         >
-                            {member.full_name || 'Kim'}
+                            {member.full_name || 'Ajeng Febria'}
                         </div>
 
                         {/* Username value */}
                         <div
                             style={{
                                 position: 'absolute',
-                                left: '38.4%',
-                                top: '41.0%',
-                                width: '47.6%',
-                                fontSize: '2.85cqw',
+                                left: '53.0%',
+                                top: '28.8%',
+                                width: '42%',
+                                fontSize: '2.75cqw',
                                 fontWeight: 700,
-                                color: '#111111',
+                                color: inkColor,
                                 textAlign: 'left',
                                 lineHeight: 1.15,
                                 overflow: 'hidden',
@@ -432,19 +357,19 @@ export default function MeraDigitalMemberCard({
                                 whiteSpace: 'nowrap',
                             }}
                         >
-                            @{member.instagram_handle || 'juhoon'}
+                            @{member.instagram_handle || 'ajeng_febriaa'}
                         </div>
 
                         {/* Date of Birth value */}
                         <div
                             style={{
                                 position: 'absolute',
-                                left: '38.4%',
-                                top: '54.8%',
-                                width: '47.6%',
-                                fontSize: '2.85cqw',
+                                left: '55.0%',
+                                top: '35.2%',
+                                width: '40%',
+                                fontSize: '2.75cqw',
                                 fontWeight: 700,
-                                color: '#111111',
+                                color: inkColor,
                                 textAlign: 'left',
                                 lineHeight: 1.15,
                                 whiteSpace: 'nowrap',
@@ -457,18 +382,38 @@ export default function MeraDigitalMemberCard({
                         <div
                             style={{
                                 position: 'absolute',
-                                left: '38.4%',
-                                top: '68.6%',
-                                width: '47.6%',
-                                fontSize: '2.85cqw',
+                                left: '51.5%',
+                                top: '55.1%',
+                                width: '24%',
+                                fontSize: '2.25cqw',
                                 fontWeight: 700,
-                                color: isPending ? '#B45309' : '#111111',
+                                color: isPending ? '#F59E0B' : inkColor,
                                 textAlign: 'left',
                                 lineHeight: 1.15,
                                 whiteSpace: 'nowrap',
                             }}
                         >
                             {validUntilFormatted}
+                        </div>
+
+                        {/* Bottom-Right QR Code inside square box */}
+                        <div
+                            style={{
+                                position: 'absolute',
+                                left: '84.5%',
+                                top: '68.6%',
+                                width: '11.2%',
+                                aspectRatio: '1 / 1',
+                            }}
+                            title={isPending ? 'Show QR at cashier to activate' : 'Scan to verify member card'}
+                        >
+                            <QRCode
+                                value={cardUrl}
+                                size={256}
+                                style={{ width: '100%', height: '100%', display: 'block' }}
+                                bgColor="transparent"
+                                fgColor={qrFgColor}
+                            />
                         </div>
                     </>
                 )}

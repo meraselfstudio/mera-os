@@ -159,7 +159,7 @@ export interface ParsedReceiptResult {
     detectedTotal: number
     receiptDate: string
     dayType: MpcDayType
-    calculatedStamps: 1 | 2
+    calculatedStamps: 0 | 1 | 2
     ocrStatus: MpcOcrStatus
     warnings: string[]
 }
@@ -280,12 +280,15 @@ export function parseFreeKasirReceipt(rawText: string, todayWib = getWibTodayStr
     if (!hasMeraKeyword) warnings.push('Kata kunci "MERA" / "HAUSE" tidak terbaca jelas')
     if (!dateMatchesToday) warnings.push(`Tanggal struk belum terkonfirmasi cocok dengan hari ini (${todayWib})`)
     if (detectedTotal === 0) warnings.push('Nominal TOTAL belanja belum terbaca otomatis')
+    if (detectedTotal > 0 && detectedTotal < 50_000) {
+        warnings.push('Total terbaca di bawah Rp 50.000 (syarat min. Rp 50.000 untuk +1 Stamp, min. Rp 150.000 untuk +2 Stamp)')
+    }
     if (!detectedReceiptNumber) warnings.push('Nomor struk tidak terbaca jelas')
 
     const dayType = getHauseDayType(todayWib)
     const calculatedStamps = calculateHauseStamps(dayType, detectedTotal)
     const ocrStatus: MpcOcrStatus =
-        hasMeraKeyword && dateMatchesToday && detectedTotal > 0 ? 'verified' : 'manual_review'
+        hasMeraKeyword && dateMatchesToday && detectedTotal >= 50_000 ? 'verified' : 'manual_review'
 
     return {
         rawText,

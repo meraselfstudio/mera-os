@@ -8,19 +8,18 @@ import {
     supabase,
     buildRegistrationDmTemplate,
     generateMemberCode,
-    getMemberInitials,
-    getMemberInitialsGradient,
     MERA_MEMBER_STORAGE_BUCKET,
+    MPC_CARD_DESIGNS,
     MPC_IG_DM_URL,
     MPC_PRICE_EARLY_RENEWAL,
     MPC_PRICE_NEW,
-    MPC_PRICE_RENEWAL,
     normalizeInstagramHandle,
     type MpcCardDesign,
     type MpcMember,
 } from '@mera/supabase'
 import { compressAvatarImage, generateMpcDynamicQRIS, getMpcSession, setMpcSession } from '@/lib/mpc'
 import MeraDigitalMemberCard from './MeraDigitalMemberCard'
+import MemberGuideSection from './MemberGuideSection'
 import { useLanguage } from '@/lib/i18n'
 
 const BG = '#FAF8F5'
@@ -36,7 +35,7 @@ export default function ClubLandingPage() {
     const [fullName, setFullName] = useState('')
     const [instagram, setInstagram] = useState('')
     const [birthDate, setBirthDate] = useState('')
-    const [cardDesign, setCardDesign] = useState<MpcCardDesign>('identification')
+    const [cardDesign, setCardDesign] = useState<MpcCardDesign>('minimalist_light')
     const [photoMode, setPhotoMode] = useState<'camera' | 'gallery' | 'skip'>('skip')
     const [avatarBlob, setAvatarBlob] = useState<Blob | null>(null)
     const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null)
@@ -91,9 +90,6 @@ export default function ClubLandingPage() {
         setAvatarSizeKb(null)
         setPhotoMode('skip')
     }
-
-    const previewInitials = getMemberInitials(fullName)
-    const previewGradient = getMemberInitialsGradient(fullName)
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault()
@@ -225,8 +221,8 @@ export default function ClubLandingPage() {
     const livePreviewMember: MpcMember = {
         id: 'preview',
         member_code: 'MERA-26-XXXX',
-        full_name: fullName.trim() || 'Kim',
-        instagram_handle: normalizeInstagramHandle(instagram) || 'juhoon',
+        full_name: fullName.trim() || 'Ajeng Febria',
+        instagram_handle: normalizeInstagramHandle(instagram) || 'ajeng_febriaa',
         birth_date: birthDate || '2008-01-03',
         avatar_url: avatarPreviewUrl,
         card_design: cardDesign,
@@ -345,59 +341,40 @@ export default function ClubLandingPage() {
                 >
                     {!registeredMember ? (
                         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                            {/* Choose Your Card Design (2 Options) + Live Card Preview */}
+                            {/* Choose Your Card Design (4 Options) + Live Card Preview */}
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                                     <label style={{ fontSize: 12, fontWeight: 700, color: WOOD }}>
-                                        {tr('Pilih Desain Kartu', 'Choose Your Card Design')}
+                                        {tr('Pilih Desain Kartu (4 Pilihan)', 'Choose Your Card Design (4 Options)')}
                                     </label>
                                     <span style={{ fontSize: 11, color: TEXT_MUTED }}>{tr('Pratinjau langsung', 'Live preview')}</span>
                                 </div>
 
                                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                                    <button
-                                        type="button"
-                                        onClick={() => setCardDesign('identification')}
-                                        style={{
-                                            padding: '10px 12px',
-                                            borderRadius: 13,
-                                            border: cardDesign === 'identification' ? `2px solid ${MAROON}` : `1px solid ${BORDER}`,
-                                            background: cardDesign === 'identification' ? 'rgba(98, 33, 40, 0.08)' : '#FAF8F5',
-                                            color: WOOD,
-                                            textAlign: 'left',
-                                            cursor: 'pointer',
-                                        }}
-                                    >
-                                        <div style={{ fontSize: 12.5, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                                            <span>1. Minimalist</span>
-                                            {cardDesign === 'identification' && <span style={{ color: MAROON }}>✓</span>}
-                                        </div>
-                                        <div style={{ fontSize: 10.5, color: TEXT_MUTED, marginTop: 2 }}>
-                                            Classic Black &amp; Paper
-                                        </div>
-                                    </button>
-
-                                    <button
-                                        type="button"
-                                        onClick={() => setCardDesign('retro')}
-                                        style={{
-                                            padding: '10px 12px',
-                                            borderRadius: 13,
-                                            border: cardDesign === 'retro' ? `2px solid ${MAROON}` : `1px solid ${BORDER}`,
-                                            background: cardDesign === 'retro' ? 'rgba(98, 33, 40, 0.08)' : '#FAF8F5',
-                                            color: WOOD,
-                                            textAlign: 'left',
-                                            cursor: 'pointer',
-                                        }}
-                                    >
-                                        <div style={{ fontSize: 12.5, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                                            <span>2. Vintage</span>
-                                            {cardDesign === 'retro' && <span style={{ color: MAROON }}>✓</span>}
-                                        </div>
-                                        <div style={{ fontSize: 10.5, color: TEXT_MUTED, marginTop: 2 }}>
-                                            Warm Cream &amp; Maroon
-                                        </div>
-                                    </button>
+                                    {MPC_CARD_DESIGNS.map(opt => (
+                                        <button
+                                            key={opt.id}
+                                            type="button"
+                                            onClick={() => setCardDesign(opt.id)}
+                                            style={{
+                                                padding: '10px 12px',
+                                                borderRadius: 13,
+                                                border: cardDesign === opt.id ? `2px solid ${MAROON}` : `1px solid ${BORDER}`,
+                                                background: cardDesign === opt.id ? 'rgba(98, 33, 40, 0.08)' : '#FAF8F5',
+                                                color: WOOD,
+                                                textAlign: 'left',
+                                                cursor: 'pointer',
+                                            }}
+                                        >
+                                            <div style={{ fontSize: 12, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+                                                <span>{opt.label}</span>
+                                                {cardDesign === opt.id && <span style={{ color: MAROON }}>✓</span>}
+                                            </div>
+                                            <div style={{ fontSize: 10.5, color: TEXT_MUTED, marginTop: 2 }}>
+                                                {opt.subtitle}
+                                            </div>
+                                        </button>
+                                    ))}
                                 </div>
 
                                 <MeraDigitalMemberCard
@@ -514,20 +491,20 @@ export default function ClubLandingPage() {
                                                 width: 54,
                                                 height: 54,
                                                 borderRadius: 14,
-                                                background: previewGradient,
-                                                color: '#FAF7F4',
-                                                border: '1.5px solid rgba(245, 208, 138, 0.45)',
+                                                background: '#4E4E4E',
+                                                border: '1.5px solid rgba(44, 24, 16, 0.2)',
                                                 display: 'flex',
                                                 alignItems: 'center',
                                                 justifyContent: 'center',
-                                                fontSize: 19,
-                                                fontWeight: 800,
-                                                letterSpacing: '0.06em',
                                                 flexShrink: 0,
                                                 boxShadow: '0 4px 12px rgba(44, 24, 16, 0.16)',
                                             }}
+                                            aria-label="Default person avatar"
                                         >
-                                            {previewInitials}
+                                            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                                <circle cx="12" cy="8" r="4.2" fill="#F2F2F2" />
+                                                <path d="M4.5 20.5c0-3.9 3.4-6.5 7.5-6.5s7.5 2.6 7.5 6.5" fill="#F2F2F2" />
+                                            </svg>
                                         </div>
                                     )}
                                     <div style={{ minWidth: 0 }}>
@@ -539,9 +516,7 @@ export default function ClubLandingPage() {
                                                 ? tr('Mengompres foto...', 'Compressing photo...')
                                                 : avatarPreviewUrl
                                                 ? tr(`Foto siap (${avatarSizeKb ?? '~'} KB, otomatis dikompres)`, `Photo ready (${avatarSizeKb ?? '~'} KB, auto-compressed)`)
-                                                : fullName.trim()
-                                                ? tr(`Memakai inisial "${previewInitials}" — gratis sesi foto studio 5 menit!`, `Using your initials "${previewInitials}" as avatar — free 5-min studio shoot included!`)
-                                                : tr('Masukkan namamu untuk avatar inisial, atau unggah foto sekarang.', 'Enter your name for an initials avatar, or upload a photo now.')}
+                                                : tr('Memakai ikon profil bawaan kartu — gratis 5 menit sesi foto studio!', 'Using the default card person icon — free 5-min studio shoot included!')}
                                         </div>
                                     </div>
                                 </div>
@@ -757,30 +732,8 @@ export default function ClubLandingPage() {
                     )}
                 </section>
 
-                {/* Collapsible Quick Terms */}
-                <details
-                    style={{
-                        width: '100%',
-                        background: '#F4EFE9',
-                        borderRadius: 16,
-                        padding: '13px 18px',
-                        fontSize: 12,
-                        color: WOOD,
-                        boxSizing: 'border-box',
-                    }}
-                >
-                    <summary style={{ cursor: 'pointer', fontWeight: 700, listStyle: 'none', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span>Quick Terms &amp; Conditions</span>
-                        <span style={{ fontSize: 11, color: TEXT_MUTED }}>View ▾</span>
-                    </summary>
-                    <ul style={{ margin: '10px 0 0', paddingLeft: 16, lineHeight: 1.65, color: TEXT_MUTED }}>
-                        <li>Personal use only (1 card = 1 person), valid for 90 days from activation.</li>
-                        <li>Early renewal: Rp {MPC_PRICE_EARLY_RENEWAL.toLocaleString('id-ID')} (before expiry) · Standard renewal: Rp {MPC_PRICE_RENEWAL.toLocaleString('id-ID')}.</li>
-                        <li>Live Clock validation required at cashier (screenshots are not accepted).</li>
-                        <li>Studio perks apply to regular studio packages (excludes Pas Photo / print-only add-ons), max 1x/day.</li>
-                        <li>10% Méra Hause discount applies to 1 main receipt per visit (no split bills).</li>
-                    </ul>
-                </details>
+                {/* Customer Guide, T&C & FAQ */}
+                <MemberGuideSection defaultOpen />
             </main>
         </div>
     )

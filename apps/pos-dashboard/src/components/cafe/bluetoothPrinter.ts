@@ -1,11 +1,45 @@
 // =============================================================
-// Méra Hause — ESC/POS Web Bluetooth Thermal Printer Driver
-// Supports 58mm & 80mm standard portable Bluetooth receipt printers
+// Méra Hause — ESC/POS Thermal Printer Driver
+// 1) Native Android APK (Capacitor ThermalPrinter SPP plugin)
+//    -> Direct Bluetooth Classic RFCOMM for Iware MP-58SB (58mm)
+// 2) Web Browser fallback -> Web Bluetooth (BLE) / window.print()
 // =============================================================
 
+import { Capacitor, registerPlugin } from '@capacitor/core'
 import type { CafeOrder } from './types'
 
-// Known thermal printer BLE service UUIDs
+export interface PairedBluetoothDevice {
+  name: string
+  address: string
+  isLikelyPrinter?: boolean
+}
+
+interface ThermalPrinterPluginInterface {
+  listPairedDevices(): Promise<{ devices: PairedBluetoothDevice[] }>
+  connect(options: { address: string }): Promise<{
+    isConnected: boolean
+    deviceName: string | null
+    deviceAddress: string | null
+  }>
+  disconnect(): Promise<{ isConnected: boolean }>
+  getStatus(): Promise<{
+    isConnected: boolean
+    deviceName: string | null
+    deviceAddress: string | null
+  }>
+  writeBase64(options: { data: string; address?: string }): Promise<{
+    success: boolean
+    deviceName: string | null
+    deviceAddress: string | null
+  }>
+}
+
+const NativeThermalPrinter = registerPlugin<ThermalPrinterPluginInterface>('ThermalPrinter')
+
+const STORAGE_NAME_KEY = 'mera_bt_printer_name'
+const STORAGE_ADDR_KEY = 'mera_bt_printer_address'
+
+// Known thermal printer BLE service UUIDs (browser Web Bluetooth fallback)
 const PRINTER_SERVICES = [
   '000018f0-0000-1000-8000-00805f9b34fb', // Standard 18F0
   '0000ffe0-0000-1000-8000-00805f9b34fb', // Standard FFE0 (HC-05/06 / GOOJPRT / Panda)
@@ -35,9 +69,14 @@ const CMD = {
 
 export interface BluetoothPrinterState {
   isSupported: boolean
+  isNativeSpp: boolean
   isConnected: boolean
+  isConnecting: boolean
   deviceName: string | null
+  deviceAddress: string | null
   error: string | null
+  showPicker: boolean
+  pairedDevices: PairedBluetoothDevice[]
 }
 
 export interface CafeRecapPrintData {
@@ -57,49 +96,174 @@ export interface CafeRecapPrintData {
   expenses?: Array<{ keterangan: string; jumlah: number; metode_bayar: string }>
 }
 
+function isAndroidNativeSpp(): boolean {
+  try {
+    return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android'
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Strip diacritics (e.g. "Méra" -> "Mera") so 58mm ASCII/CP437 thermal printers
+ * like Iware MP-58SB never print garbled UTF-8 multi-byte symbols.
+ */
+function sanitizeEscPosText(text: string): string {
+  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = ''
+  const chunkSize = 0x8000
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, i + chunkSize)
+    binary += String.fromCharCode(...slice)
+  }
+  return btoa(binary)
+}
+
 class BluetoothPrinterManager {
   private device: any = null
   private characteristic: any = null
   private listeners: Array<(state: BluetoothPrinterState) => void> = []
 
   public state: BluetoothPrinterState = {
-    isSupported: typeof navigator !== 'undefined' && 'bluetooth' in navigator,
+    isSupported: isAndroidNativeSpp() || (typeof navigator !== 'undefined' && 'bluetooth' in navigator),
+    isNativeSpp: isAndroidNativeSpp(),
     isConnected: false,
+    isConnecting: false,
     deviceName: null,
+    deviceAddress: null,
     error: null,
+    showPicker: false,
+    pairedDevices: [],
   }
 
   constructor() {
-    // Check local storage for previously saved printer name for UI hint
     if (typeof window !== 'undefined') {
-      const savedName = localStorage.getItem('mera_bt_printer_name')
-      if (savedName) {
-        this.state.deviceName = savedName
+      const savedName = localStorage.getItem(STORAGE_NAME_KEY)
+      const savedAddr = localStorage.getItem(STORAGE_ADDR_KEY)
+      if (savedName) this.state.deviceName = savedName
+      if (savedAddr) this.state.deviceAddress = savedAddr
+
+      if (this.state.isNativeSpp) {
+        void this.syncNativeStatus(savedAddr)
       }
+    }
+  }
+
+  private async syncNativeStatus(savedAddr: string | null) {
+    try {
+      const status = await NativeThermalPrinter.getStatus()
+      if (status.isConnected) {
+        this.state.isConnected = true
+        if (status.deviceName) this.state.deviceName = status.deviceName
+        if (status.deviceAddress) this.state.deviceAddress = status.deviceAddress
+        this.notify()
+        return
+      }
+      // Silent auto-reconnect to last saved printer (e.g. Iware MP-58SB) on app open
+      if (savedAddr) {
+        const res = await NativeThermalPrinter.connect({ address: savedAddr })
+        if (res.isConnected) {
+          this.state.isConnected = true
+          if (res.deviceName) {
+            this.state.deviceName = res.deviceName
+            localStorage.setItem(STORAGE_NAME_KEY, res.deviceName)
+          }
+          if (res.deviceAddress) {
+            this.state.deviceAddress = res.deviceAddress
+            localStorage.setItem(STORAGE_ADDR_KEY, res.deviceAddress)
+          }
+          this.state.error = null
+          this.notify()
+        }
+      }
+    } catch {
+      // Printer might be turned off at app start; will auto-reconnect on print or manual connect
     }
   }
 
   public subscribe(listener: (state: BluetoothPrinterState) => void) {
     this.listeners.push(listener)
-    listener(this.state)
+    listener({ ...this.state })
     return () => {
       this.listeners = this.listeners.filter((l) => l !== listener)
     }
   }
 
   private notify() {
-    this.listeners.forEach((l) => l({ ...this.state }))
+    const snapshot = { ...this.state }
+    this.listeners.forEach((l) => l(snapshot))
+  }
+
+  public closePicker() {
+    this.state.showPicker = false
+    this.notify()
+  }
+
+  public async refreshPairedDevices(): Promise<PairedBluetoothDevice[]> {
+    if (!this.state.isNativeSpp) return []
+    try {
+      this.state.error = null
+      const res = await NativeThermalPrinter.listPairedDevices()
+      this.state.pairedDevices = res.devices || []
+      this.notify()
+      return this.state.pairedDevices
+    } catch (err: any) {
+      this.state.error = err?.message || 'Gagal membaca daftar Bluetooth Android.'
+      this.notify()
+      return []
+    }
+  }
+
+  public async connectByAddress(address: string, name?: string): Promise<boolean> {
+    if (!this.state.isNativeSpp) return false
+    try {
+      this.state.isConnecting = true
+      this.state.error = null
+      this.notify()
+
+      const res = await NativeThermalPrinter.connect({ address })
+      this.state.isConnecting = false
+      this.state.isConnected = Boolean(res.isConnected)
+      this.state.deviceAddress = res.deviceAddress || address
+      this.state.deviceName = res.deviceName || name || 'Iware MP-58SB'
+      this.state.showPicker = false
+
+      if (this.state.deviceName) localStorage.setItem(STORAGE_NAME_KEY, this.state.deviceName)
+      if (this.state.deviceAddress) localStorage.setItem(STORAGE_ADDR_KEY, this.state.deviceAddress)
+
+      this.notify()
+      return this.state.isConnected
+    } catch (err: any) {
+      this.state.isConnecting = false
+      this.state.isConnected = false
+      this.state.error = err?.message || 'Gagal menyambung ke printer Bluetooth.'
+      this.notify()
+      return false
+    }
   }
 
   public async connect(): Promise<boolean> {
+    // ── Path 1: Native Android APK (Bluetooth Classic SPP) ──
+    if (this.state.isNativeSpp) {
+      const devices = await this.refreshPairedDevices()
+      this.state.showPicker = true
+      this.notify()
+      return devices.length > 0
+    }
+
+    // ── Path 2: Web Browser Fallback (Web Bluetooth BLE) ──
     if (!this.state.isSupported) {
-      this.state.error = 'Browser ini belum mendukung Web Bluetooth. Gunakan Chrome di Mac/Android.'
+      this.state.error = 'Browser ini belum mendukung Web Bluetooth. Gunakan APK Méra POS di Android atau Chrome.'
       this.notify()
       return false
     }
 
     try {
       this.state.error = null
+      this.state.isConnecting = true
       this.notify()
 
       const device = await (navigator as any).bluetooth.requestDevice({
@@ -107,12 +271,16 @@ class BluetoothPrinterManager {
         optionalServices: PRINTER_SERVICES,
       })
 
-      if (!device) return false
+      if (!device) {
+        this.state.isConnecting = false
+        this.notify()
+        return false
+      }
 
       this.device = device
       this.state.deviceName = device.name || 'Thermal Printer'
       if (this.state.deviceName) {
-        localStorage.setItem('mera_bt_printer_name', this.state.deviceName)
+        localStorage.setItem(STORAGE_NAME_KEY, this.state.deviceName)
       }
 
       device.addEventListener('gattserverdisconnected', () => {
@@ -123,7 +291,6 @@ class BluetoothPrinterManager {
 
       const server = await device.gatt.connect()
 
-      // Search across known services for writable characteristic
       let writableChar: any = null
 
       for (const serviceUuid of PRINTER_SERVICES) {
@@ -142,7 +309,6 @@ class BluetoothPrinterManager {
         }
       }
 
-      // If still not found, try getting all services
       if (!writableChar) {
         try {
           const services = await server.getPrimaryServices()
@@ -160,7 +326,7 @@ class BluetoothPrinterManager {
               // skip
             }
           }
-        } catch (e) {
+        } catch {
           // ignore
         }
       }
@@ -170,13 +336,15 @@ class BluetoothPrinterManager {
       }
 
       this.characteristic = writableChar
+      this.state.isConnecting = false
       this.state.isConnected = true
       this.state.error = null
       this.notify()
       return true
     } catch (err: any) {
+      this.state.isConnecting = false
       if (err.name === 'NotFoundError') {
-        // User cancelled picker
+        this.notify()
         return false
       }
       this.state.error = err.message || 'Gagal menyambungkan printer Bluetooth'
@@ -187,6 +355,17 @@ class BluetoothPrinterManager {
   }
 
   public async disconnect() {
+    if (this.state.isNativeSpp) {
+      try {
+        await NativeThermalPrinter.disconnect()
+      } catch {
+        // ignore
+      }
+      this.state.isConnected = false
+      this.notify()
+      return
+    }
+
     if (this.device && this.device.gatt?.connected) {
       this.device.gatt.disconnect()
     }
@@ -197,14 +376,29 @@ class BluetoothPrinterManager {
   }
 
   /**
-   * Send ESC/POS commands with chunking to prevent BLE MTU buffer drop
+   * Send raw ESC/POS bytes via Native Android SPP or Web Bluetooth BLE
    */
   public async writeRawBytes(bytes: Uint8Array): Promise<boolean> {
+    if (this.state.isNativeSpp) {
+      const targetAddress = this.state.deviceAddress || localStorage.getItem(STORAGE_ADDR_KEY) || undefined
+      const base64 = bytesToBase64(bytes)
+      const res = await NativeThermalPrinter.writeBase64({
+        data: base64,
+        address: targetAddress,
+      })
+      this.state.isConnected = true
+      if (res.deviceName) this.state.deviceName = res.deviceName
+      if (res.deviceAddress) this.state.deviceAddress = res.deviceAddress
+      this.state.error = null
+      this.notify()
+      return true
+    }
+
     if (!this.characteristic) {
       throw new Error('Printer Bluetooth belum terhubung.')
     }
 
-    const chunkSize = 80 // Safe MTU chunk
+    const chunkSize = 80 // Safe BLE MTU chunk
     for (let i = 0; i < bytes.length; i += chunkSize) {
       const chunk = bytes.slice(i, i + chunkSize)
       if (this.characteristic.writeValueWithoutResponse) {
@@ -212,10 +406,41 @@ class BluetoothPrinterManager {
       } else {
         await this.characteristic.writeValue(chunk)
       }
-      // Brief pause between packets
       await new Promise((r) => setTimeout(r, 20))
     }
     return true
+  }
+
+  /**
+   * Print a quick 58mm test slip to verify Iware MP-58SB connection
+   */
+  public async printTest(): Promise<{ success: boolean; message: string }> {
+    const out =
+      CMD.RESET +
+      CMD.ALIGN_CENTER +
+      CMD.BOLD_ON +
+      CMD.TEXT_DOUBLE_HEIGHT +
+      'MERA HAUSE\n' +
+      CMD.TEXT_NORMAL +
+      CMD.BOLD_OFF +
+      '================================\n' +
+      'TEST PRINT BERHASIL!\n' +
+      `Printer: ${this.state.deviceName || 'Iware MP-58SB'}\n` +
+      `Waktu  : ${new Date().toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })}\n` +
+      '================================\n' +
+      CMD.FEED_3 +
+      CMD.CUT_PAPER
+
+    try {
+      const encoder = new TextEncoder()
+      const bytes = encoder.encode(sanitizeEscPosText(out))
+      await this.writeRawBytes(bytes)
+      return { success: true, message: `Test print berhasil dikirim ke ${this.state.deviceName || 'printer'}!` }
+    } catch (err: any) {
+      this.state.error = err?.message || 'Test print gagal.'
+      this.notify()
+      return { success: false, message: this.state.error || 'Test print gagal.' }
+    }
   }
 
   /**
@@ -239,7 +464,7 @@ class BluetoothPrinterManager {
     out += CMD.TEXT_NORMAL
     out += CMD.BOLD_OFF
     out += 'Coffee & Refreshment\n'
-    out += 'Jl. Méra Hause No. 1, Kota\n'
+    out += 'Jl. Mera Hause No. 1, Kota\n'
     out += divider + '\n'
 
     // Order Info
@@ -305,20 +530,41 @@ class BluetoothPrinterManager {
    * Main print method called after checkout
    */
   public async printReceipt(order: CafeOrder): Promise<{ success: boolean; method: 'bluetooth' | 'browser' | 'none'; message: string }> {
-    // If bluetooth printer is connected, print directly via BLE!
-    if (this.state.isConnected && this.characteristic) {
+    const canUseNative = this.state.isNativeSpp && Boolean(this.state.isConnected || this.state.deviceAddress)
+    const canUseBle = !this.state.isNativeSpp && this.state.isConnected && Boolean(this.characteristic)
+
+    if (canUseNative || canUseBle) {
       try {
-        const text = this.formatReceiptText(order)
+        const text = sanitizeEscPosText(this.formatReceiptText(order))
         const encoder = new TextEncoder()
         const bytes = encoder.encode(text)
         await this.writeRawBytes(bytes)
         return {
           success: true,
           method: 'bluetooth',
-          message: `Struk berhasil dicetak ke printer Bluetooth (${this.state.deviceName})!`,
+          message: `Struk berhasil dicetak ke printer Bluetooth (${this.state.deviceName || 'Iware MP-58SB'})!`,
         }
       } catch (err: any) {
-        console.error('Bluetooth print failed, falling back to browser print:', err)
+        console.error('Bluetooth print failed:', err)
+        this.state.error = err?.message || 'Gagal cetak ke printer Bluetooth.'
+        this.notify()
+        if (this.state.isNativeSpp) {
+          return {
+            success: false,
+            method: 'bluetooth',
+            message: this.state.error || 'Gagal mencetak ke printer Bluetooth. Pastikan Iware MP-58SB menyala.',
+          }
+        }
+      }
+    }
+
+    // If inside Android APK but no printer selected yet, open picker
+    if (this.state.isNativeSpp) {
+      await this.connect()
+      return {
+        success: false,
+        method: 'none',
+        message: 'Pilih printer Bluetooth (Iware MP-58SB) terlebih dahulu.',
       }
     }
 
@@ -429,19 +675,40 @@ class BluetoothPrinterManager {
    * Print closing financial recap
    */
   public async printRecap(recap: CafeRecapPrintData): Promise<{ success: boolean; method: 'bluetooth' | 'browser' | 'none'; message: string }> {
-    if (this.state.isConnected && this.characteristic) {
+    const canUseNative = this.state.isNativeSpp && Boolean(this.state.isConnected || this.state.deviceAddress)
+    const canUseBle = !this.state.isNativeSpp && this.state.isConnected && Boolean(this.characteristic)
+
+    if (canUseNative || canUseBle) {
       try {
-        const text = this.formatRecapText(recap)
+        const text = sanitizeEscPosText(this.formatRecapText(recap))
         const encoder = new TextEncoder()
         const bytes = encoder.encode(text)
         await this.writeRawBytes(bytes)
         return {
           success: true,
           method: 'bluetooth',
-          message: `Laporan closing berhasil dicetak ke Bluetooth (${this.state.deviceName})!`,
+          message: `Laporan closing berhasil dicetak ke Bluetooth (${this.state.deviceName || 'Iware MP-58SB'})!`,
         }
       } catch (err: any) {
-        console.error('Bluetooth recap print failed, falling back to browser print:', err)
+        console.error('Bluetooth recap print failed:', err)
+        this.state.error = err?.message || 'Gagal cetak laporan closing.'
+        this.notify()
+        if (this.state.isNativeSpp) {
+          return {
+            success: false,
+            method: 'bluetooth',
+            message: this.state.error || 'Gagal mencetak laporan closing ke printer Bluetooth.',
+          }
+        }
+      }
+    }
+
+    if (this.state.isNativeSpp) {
+      await this.connect()
+      return {
+        success: false,
+        method: 'none',
+        message: 'Pilih printer Bluetooth (Iware MP-58SB) terlebih dahulu.',
       }
     }
 
