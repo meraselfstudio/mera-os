@@ -2,8 +2,8 @@
 
 .sectionWrap {
     width: 100%;
-    max-width: 560px;
-    margin: 34px auto 18px;
+    max-width: 520px;
+    margin: 32px auto 16px;
     padding: 0 14px;
     box-sizing: border-box;
 }
@@ -14,15 +14,14 @@
     overflow: hidden;
     background:
         radial-gradient(circle at 18% 12%, rgba(132, 42, 50, 0.45) 0%, transparent 48%),
-        radial-gradient(circle at 86% 78%, rgba(36, 10, 13, 0.65) 0%, transparent 55%),
-        linear-gradient(165deg, #581A20 0%, #481419 48%, #3B1014 100%);
+        radial-gradient(circle at 86% 80%, rgba(36, 10, 13, 0.68) 0%, transparent 55%),
+        linear-gradient(165deg, #581A20 0%, #481419 50%, #3B1014 100%);
     color: #FAF6F0;
-    padding: 36px 22px 34px;
-    box-shadow: 0 22px 54px rgba(46, 14, 18, 0.34);
+    padding: 34px 20px 30px;
+    box-shadow: 0 22px 50px rgba(46, 14, 18, 0.34);
     border: 1px solid rgba(250, 246, 240, 0.12);
 }
 
-/* Subtle paper/leather grain overlay */
 .editorialSheet::before {
     content: "";
     position: absolute;
@@ -38,37 +37,39 @@
     z-index: 2;
     display: flex;
     flex-direction: column;
-    gap: 30px;
+    align-items: center;
+    gap: 20px;
+    text-align: center;
 }
 
-/* ── 1. INTRODUCING HERO ── */
+/* Hero */
 .heroHeader {
-    text-align: center;
     display: flex;
     flex-direction: column;
     align-items: center;
+    width: 100%;
 }
 
 .kicker {
     font-family: 'Space Mono', ui-monospace, Menlo, monospace;
-    font-size: 11px;
+    font-size: 10.5px;
     letter-spacing: 0.24em;
     text-transform: uppercase;
-    color: rgba(250, 246, 240, 0.82);
-    margin-bottom: 10px;
+    color: rgba(250, 246, 240, 0.8);
+    margin-bottom: 8px;
 }
 
 .meraLogo {
-    width: 148px;
+    width: 136px;
     height: auto;
     display: block;
-    margin: 0 auto 6px;
+    margin: 0 auto 4px;
 }
 
 .heroSerif {
     margin: 0;
     font-family: 'Times New Roman Condensed', 'Times New Roman', Georgia, serif;
-    font-size: clamp(28px, 6.5vw, 38px);
+    font-size: clamp(28px, 6.5vw, 36px);
     font-weight: 400;
     letter-spacing: -0.02em;
     color: #FFFFFF;
@@ -76,32 +77,31 @@
 }
 
 .heroTagline {
-    margin: 10px 0 0;
+    margin: 8px 0 0;
     font-family: 'Space Mono', ui-monospace, Menlo, monospace;
     font-size: 11px;
-    color: rgba(250, 246, 240, 0.78);
-    line-height: 1.5;
+    color: #F5D08A;
+    line-height: 1.45;
 }
 
-/* Fanned Card Stack (Page 1 visual) */
+/* Fanned 4-Card Showcase */
 .fanStage {
     position: relative;
-    height: 196px;
-    margin: 22px auto 4px;
+    height: 184px;
+    margin: 18px auto 0;
     width: 100%;
-    max-width: 440px;
+    max-width: 420px;
 }
 
 .fanCard {
     position: absolute;
-    width: 56%;
+    width: 55%;
     aspect-ratio: 1011 / 639;
     border-radius: 9px;
     overflow: hidden;
     box-shadow: 0 14px 28px rgba(0, 0, 0, 0.42);
     border: 1px solid rgba(255, 255, 255, 0.16);
-    transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), z-index 0s;
-    cursor: pointer;
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
     background: #1C1817;
 }
 
@@ -112,360 +112,166 @@
     display: block;
 }
 
-.fanCard1 { left: 2%;  top: 22px; transform: rotate(-9deg); z-index: 1; }
-.fanCard2 { left: 16%; top: 44px; transform: rotate(-3deg); z-index: 2; }
-.fanCard3 { right: 14%; top: 8px; transform: rotate(5deg);  z-index: 3; }
-.fanCard4 { right: 0%; top: 54px; transform: rotate(2deg);  z-index: 4; }
+.fanCard1 { left: 2%;  top: 20px; transform: rotate(-9deg); z-index: 1; }
+.fanCard2 { left: 16%; top: 42px; transform: rotate(-3deg); z-index: 2; }
+.fanCard3 { right: 14%; top: 6px; transform: rotate(5deg);  z-index: 3; }
+.fanCard4 { right: 0%; top: 50px; transform: rotate(2deg);  z-index: 4; }
 
 .fanCard:hover {
     transform: translateY(-10px) scale(1.05) rotate(0deg);
     z-index: 10;
 }
 
-/* ── 2. WHAT YOU WILL GET? (Page 2 editorial) ── */
-.blockDivider {
-    height: 1px;
-    background: rgba(250, 246, 240, 0.16);
-    width: 100%;
-}
-
-.whatHeader {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 12px;
-}
-
-.serifHeading {
-    margin: 0;
-    font-family: 'Times New Roman Condensed', 'Times New Roman', Georgia, serif;
-    font-size: clamp(32px, 7.5vw, 44px);
-    font-weight: 400;
-    line-height: 0.96;
-    letter-spacing: -0.025em;
-    color: #FFFFFF;
-}
-
-.sideStampLabel {
-    font-family: 'Space Mono', ui-monospace, Menlo, monospace;
-    font-size: 10px;
-    line-height: 1.4;
-    text-align: right;
-    letter-spacing: 0.08em;
-    color: rgba(250, 246, 240, 0.8);
-    flex-shrink: 0;
-}
-
-.priceTagRow {
+/* Price Tag Row */
+.priceBadgeRow {
     display: flex;
     align-items: center;
+    justify-content: center;
     gap: 12px;
-    margin-top: 14px;
+    flex-wrap: wrap;
 }
 
 .priceTag {
     display: inline-flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
+    align-items: baseline;
+    gap: 6px;
     background: #B91C24;
     color: #FFFFFF;
-    padding: 10px 14px;
-    border-radius: 6px;
-    transform: rotate(-5deg);
-    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    flex-shrink: 0;
-}
-
-.priceTagSmall {
-    font-family: 'Space Mono', ui-monospace, Menlo, monospace;
-    font-size: 8.5px;
-    letter-spacing: 0.12em;
-    opacity: 0.9;
+    padding: 7px 14px;
+    border-radius: 7px;
+    transform: rotate(-2.5deg);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.32);
+    border: 1px solid rgba(255, 255, 255, 0.2);
 }
 
 .priceTagBig {
-    font-size: 22px;
+    font-size: 20px;
     font-weight: 900;
-    line-height: 1.05;
     letter-spacing: -0.02em;
 }
 
 .priceTagSub {
     font-family: 'Space Mono', ui-monospace, Menlo, monospace;
-    font-size: 8.5px;
-    letter-spacing: 0.06em;
-    margin-top: 2px;
-}
-
-/* Torn-paper stationery note (Page 2) */
-.paperNote {
-    flex: 1;
-    background: #F6F1E9;
-    color: #1D1A18;
-    padding: 13px 15px;
-    border-radius: 4px;
-    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
-    background-image: repeating-linear-gradient(
-        to bottom,
-        transparent 0px,
-        transparent 21px,
-        rgba(98, 33, 40, 0.1) 22px
-    );
-    font-family: 'Space Mono', ui-monospace, Menlo, monospace;
-    font-size: 11.5px;
-    font-weight: 700;
-    line-height: 1.65;
-    letter-spacing: 0.02em;
-}
-
-.studioHighlightText {
-    font-family: 'Space Mono', ui-monospace, Menlo, monospace;
-    font-size: 12px;
-    line-height: 1.65;
-    color: #FAF6F0;
-    text-align: center;
-    margin: 16px 0 14px;
-    letter-spacing: 0.03em;
-}
-
-.dailyPaperBanner {
-    background: #F7F3EC;
-    color: #1D1A18;
-    padding: 16px 18px;
-    border-radius: 6px;
-    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.3);
-    font-family: 'Space Mono', ui-monospace, Menlo, monospace;
-    font-size: 11.5px;
-    line-height: 1.65;
-    letter-spacing: 0.02em;
-    text-align: left;
-}
-
-.dailyPaperBrand {
-    font-family: 'Times New Roman Condensed', 'Times New Roman', Georgia, serif;
-    font-size: 18px;
-    font-weight: 700;
-    color: #622128;
-    letter-spacing: 0.02em;
-}
-
-/* ── 3. CHOOSE YOUR CARD! (Page 4) ── */
-.centerSerif {
-    margin: 0 0 14px;
-    text-align: center;
-    font-family: 'Times New Roman Condensed', 'Times New Roman', Georgia, serif;
-    font-size: clamp(28px, 6.5vw, 38px);
-    font-weight: 400;
-    letter-spacing: -0.02em;
-    color: #FFFFFF;
-}
-
-.designGrid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-}
-
-.designCardBtn {
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(250, 246, 240, 0.18);
-    border-radius: 12px;
-    padding: 8px;
-    text-align: left;
-    color: #FAF6F0;
-    cursor: pointer;
-    transition: transform 180ms ease, border-color 180ms ease, background 180ms ease;
-}
-
-.designCardBtn:hover,
-.designCardBtnActive {
-    border-color: #F5D08A;
-    background: rgba(245, 208, 138, 0.12);
-    transform: translateY(-2px);
-}
-
-.designImgWrap {
-    width: 100%;
-    aspect-ratio: 1011 / 639;
-    border-radius: 7px;
-    overflow: hidden;
-    margin-bottom: 7px;
-    box-shadow: 0 6px 14px rgba(0, 0, 0, 0.3);
-}
-
-.designImgWrap img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
-}
-
-.designLabelRow {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-}
-
-.designNum {
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    border: 1px solid rgba(250, 246, 240, 0.55);
-    font-family: 'Space Mono', ui-monospace, Menlo, monospace;
     font-size: 10px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
+    letter-spacing: 0.06em;
+    opacity: 0.92;
 }
 
-.designName {
+.renewPill {
     font-family: 'Space Mono', ui-monospace, Menlo, monospace;
     font-size: 10.5px;
-    font-weight: 700;
-    color: #FAF6F0;
+    color: rgba(250, 246, 240, 0.84);
 }
 
-/* ── 4. THE BENEFIT TABLE (Page 5 hairline 2-column table) ── */
-.benefitTable {
-    border: 1px solid rgba(250, 246, 240, 0.42);
-    border-radius: 4px;
-    overflow: hidden;
-}
-
-.benefitTableHead {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    border-bottom: 1px solid rgba(250, 246, 240, 0.42);
-}
-
-.benefitTableHeadCell {
-    padding: 10px 12px;
-    text-align: center;
-    font-family: 'Space Mono', ui-monospace, Menlo, monospace;
-    font-size: 11.5px;
-    font-weight: 700;
-    color: #FFFFFF;
-}
-
-.benefitTableHeadCell:first-child {
-    border-right: 1px solid rgba(250, 246, 240, 0.42);
-}
-
-.benefitTableBody {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-}
-
-.benefitCol {
-    padding: 13px 12px;
+/* 3 Scannable Benefit Hooks */
+.hookStack {
+    width: 100%;
     display: flex;
     flex-direction: column;
     gap: 9px;
-}
-
-.benefitCol:first-child {
-    border-right: 1px solid rgba(250, 246, 240, 0.42);
-}
-
-.benefitItem {
-    font-family: 'Space Mono', ui-monospace, Menlo, monospace;
-    font-size: 10.5px;
-    line-height: 1.5;
-    color: rgba(250, 246, 240, 0.9);
-}
-
-.benefitItem strong {
-    color: #F5D08A;
-    font-weight: 700;
-}
-
-.vipStrip {
-    border-top: 1px solid rgba(250, 246, 240, 0.42);
-    padding: 10px 13px;
-    background: rgba(245, 208, 138, 0.12);
-    font-family: 'Space Mono', ui-monospace, Menlo, monospace;
-    font-size: 10.5px;
-    line-height: 1.5;
-    color: #F5D08A;
-    text-align: center;
-}
-
-/* ── 5. HOW TO MAKE A MÉRA MEMBER CARD (Page 3) ── */
-.howHeader {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    margin-bottom: 16px;
-}
-
-.howSteps {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-}
-
-.howRow {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(250, 246, 240, 0.14);
-    border-radius: 12px;
-    padding: 11px 13px;
-}
-
-.howNum {
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
-    border: 1.5px solid #F5D08A;
-    color: #F5D08A;
-    font-family: 'Space Mono', ui-monospace, Menlo, monospace;
-    font-size: 12px;
-    font-weight: 700;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-}
-
-.howText {
-    font-family: 'Space Mono', ui-monospace, Menlo, monospace;
-    font-size: 11px;
-    line-height: 1.55;
-    color: rgba(250, 246, 240, 0.92);
     text-align: left;
 }
 
-.howFootnote {
-    margin-top: 12px;
-    text-align: center;
-    font-family: 'Space Mono', ui-monospace, Menlo, monospace;
-    font-size: 10px;
-    color: rgba(250, 246, 240, 0.72);
-    line-height: 1.5;
+.paperHook {
+    background: #F7F3EC;
+    color: #1D1A18;
+    border-radius: 12px;
+    padding: 13px 15px;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.26);
+    display: flex;
+    align-items: center;
+    gap: 12px;
 }
 
-/* ── CTAs ── */
+.hookMetric {
+    font-family: 'Times New Roman Condensed', 'Times New Roman', Georgia, serif;
+    font-size: 22px;
+    font-weight: 700;
+    color: #622128;
+    line-height: 1;
+    white-space: nowrap;
+    min-width: 78px;
+    text-align: center;
+    padding-right: 10px;
+    border-right: 1px solid rgba(98, 33, 40, 0.2);
+}
+
+.hookCopy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.hookTitle {
+    font-family: 'Space Mono', ui-monospace, Menlo, monospace;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #2C1810;
+    line-height: 1.3;
+}
+
+.hookSub {
+    font-size: 11px;
+    color: #5C4F4A;
+    line-height: 1.35;
+}
+
+.darkHookGrid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 9px;
+}
+
+.darkHook {
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(250, 246, 240, 0.18);
+    border-radius: 12px;
+    padding: 12px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.darkHookBadge {
+    font-family: 'Space Mono', ui-monospace, Menlo, monospace;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #F5D08A;
+    letter-spacing: 0.03em;
+}
+
+.darkHookText {
+    font-size: 11.5px;
+    color: rgba(250, 246, 240, 0.9);
+    line-height: 1.4;
+}
+
+.microPerk {
+    font-family: 'Space Mono', ui-monospace, Menlo, monospace;
+    font-size: 10.5px;
+    color: rgba(250, 246, 240, 0.8);
+    line-height: 1.45;
+    margin-top: 2px;
+}
+
+/* CTAs */
 .ctaWrap {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 10px;
-    margin-top: 4px;
+    width: 100%;
+    margin-top: 2px;
 }
 
 .primaryCta {
+    width: 100%;
+    max-width: 320px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
-    padding: 13px 30px;
+    padding: 14px 24px;
     border-radius: 999px;
     background: #FAF6F0;
     color: #52181E;
@@ -473,13 +279,13 @@
     font-size: 13px;
     font-weight: 700;
     text-decoration: none;
-    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.32);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.34);
     transition: transform 160ms ease, box-shadow 160ms ease;
 }
 
 .primaryCta:hover {
     transform: translateY(-2px);
-    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.42);
+    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.44);
 }
 
 .secondaryLink {
@@ -491,13 +297,7 @@
 }
 
 @media (max-width: 420px) {
-    .editorialSheet { padding: 28px 16px 28px; }
-    .fanStage { height: 162px; }
-    .priceTagRow { flex-direction: column; align-items: stretch; }
-    .priceTag { align-self: flex-start; }
-    .benefitTableHead, .benefitTableBody { grid-template-columns: 1fr; }
-    .benefitTableHeadCell:first-child, .benefitCol:first-child {
-        border-right: none;
-        border-bottom: 1px solid rgba(250, 246, 240, 0.35);
-    }
+    .editorialSheet { padding: 28px 16px 26px; }
+    .fanStage { height: 156px; }
+    .darkHookGrid { grid-template-columns: 1fr; }
 }
