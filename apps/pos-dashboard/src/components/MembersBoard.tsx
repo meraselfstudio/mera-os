@@ -161,29 +161,30 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
 
     useEffect(() => {
         let mounted = true
-        let debounceTimer: number | null = null
+        let lastLoadAt = Date.now()
 
         void loadAllRef.current()
 
-        const scheduleReload = () => {
-            if (!mounted) return
-            if (debounceTimer !== null) window.clearTimeout(debounceTimer)
-            debounceTimer = window.setTimeout(() => {
-                debounceTimer = null
-                if (mounted) void loadAllRef.current()
-            }, 500)
+        // Visibility-aware polling instead of postgres_changes Realtime
+        const onVisibilityChange = () => {
+            if (document.visibilityState === 'visible' && mounted && Date.now() - lastLoadAt > 20_000) {
+                lastLoadAt = Date.now()
+                void loadAllRef.current()
+            }
         }
+        document.addEventListener('visibilitychange', onVisibilityChange)
 
-        const channel = supabase
-            .channel(`mera_members_ops_${Math.random().toString(36).slice(2, 8)}`)
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'mera_members' }, scheduleReload)
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'mera_member_stamp_claims' }, scheduleReload)
-            .subscribe()
+        const pollId = window.setInterval(() => {
+            if (document.visibilityState === 'visible' && mounted) {
+                lastLoadAt = Date.now()
+                void loadAllRef.current()
+            }
+        }, 60_000)
 
         return () => {
             mounted = false
-            if (debounceTimer !== null) window.clearTimeout(debounceTimer)
-            void supabase.removeChannel(channel)
+            window.clearInterval(pollId)
+            document.removeEventListener('visibilitychange', onVisibilityChange)
         }
     }, [])
 

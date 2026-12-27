@@ -1471,7 +1471,6 @@ export default function App() {
 
   useEffect(() => {
     let mounted = true
-    let debounceTimer: number | null = null
     let lastLoadAt = 0
 
     const load = async () => {
@@ -1555,53 +1554,28 @@ export default function App() {
       setLoading(false)
     }
 
-    const scheduleLoad = () => {
-      if (!mounted) return
-      if (debounceTimer !== null) window.clearTimeout(debounceTimer)
-      debounceTimer = window.setTimeout(() => {
-        debounceTimer = null
-        if (mounted) void load()
-      }, 500)
-    }
-
     void load()
 
-    // 1. Instant Realtime synchronization (single channel per mount, debounced to prevent burst refetches)
-    const channelName = `pos-dashboard-${isHauseSubdomain ? 'hause' : 'studio'}-${Math.random().toString(36).slice(2, 8)}`
-    let channelBuilder = supabase
-      .channel(channelName)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance' }, scheduleLoad)
-
-    if (!isHauseSubdomain) {
-      channelBuilder = channelBuilder
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'registrations' }, scheduleLoad)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions' }, scheduleLoad)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'expenses' }, scheduleLoad)
-    }
-
-    const channel = channelBuilder.subscribe()
-
-    // 2. Refresh when tab returns to foreground (throttled with 30s cooldown)
+    // Lightweight visibility-aware polling instead of Supabase Realtime postgres_changes
+    // (avoids realtime.list_changes WAL polling that saturates Nano Postgres CPU).
     const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible' && mounted && Date.now() - lastLoadAt > 30_000) {
+      if (document.visibilityState === 'visible' && mounted && Date.now() - lastLoadAt > 15_000) {
         void load()
       }
     }
     document.addEventListener('visibilitychange', onVisibilityChange)
 
-    // 3. Relaxed fallback polling (every 5 minutes, only if tab is active)
-    const fallbackId = window.setInterval(() => {
+    const pollIntervalMs = isHauseSubdomain ? 90_000 : 45_000
+    const pollId = window.setInterval(() => {
       if (document.visibilityState === 'visible' && mounted) {
         void load()
       }
-    }, 5 * 60 * 1000)
+    }, pollIntervalMs)
 
     return () => {
       mounted = false
-      if (debounceTimer !== null) window.clearTimeout(debounceTimer)
-      window.clearInterval(fallbackId)
+      window.clearInterval(pollId)
       document.removeEventListener('visibilitychange', onVisibilityChange)
-      void supabase.removeChannel(channel)
     }
   }, [])
 

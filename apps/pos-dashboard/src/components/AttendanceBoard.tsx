@@ -402,28 +402,30 @@ export default function AttendanceBoard({
 
     useEffect(() => {
         let mounted = true
-        let debounceTimer: number | null = null
+        let lastLoadAt = Date.now()
 
         void loadRef.current()
 
-        const scheduleReload = () => {
-            if (!mounted) return
-            if (debounceTimer !== null) window.clearTimeout(debounceTimer)
-            debounceTimer = window.setTimeout(() => {
-                debounceTimer = null
-                if (mounted) void loadRef.current()
-            }, 400)
+        // Visibility-aware polling instead of postgres_changes Realtime
+        const onVisibilityChange = () => {
+            if (document.visibilityState === 'visible' && mounted && Date.now() - lastLoadAt > 20_000) {
+                lastLoadAt = Date.now()
+                void loadRef.current()
+            }
         }
+        document.addEventListener('visibilitychange', onVisibilityChange)
 
-        const ch = supabase
-            .channel(`attendance-v3-${Math.random().toString(36).slice(2, 8)}`)
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance' }, scheduleReload)
-            .subscribe()
+        const pollId = window.setInterval(() => {
+            if (document.visibilityState === 'visible' && mounted) {
+                lastLoadAt = Date.now()
+                void loadRef.current()
+            }
+        }, 60_000)
 
         return () => {
             mounted = false
-            if (debounceTimer !== null) window.clearTimeout(debounceTimer)
-            void supabase.removeChannel(ch)
+            window.clearInterval(pollId)
+            document.removeEventListener('visibilitychange', onVisibilityChange)
         }
     }, [])
 
