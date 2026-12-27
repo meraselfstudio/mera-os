@@ -1619,273 +1619,179 @@ export default function App() {
     : crewNavItems
 
   if (!role) {
+    const gateDate = new Date(nowMs)
+    const gateClock = gateDate.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false }).replace(/\./g, ':')
+    const gateDateLabel = gateDate.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+    const isLight = isHauseSubdomain || theme === 'light'
+    const logoSrc = isHauseSubdomain
+      ? '/mera%20hause%20logo.png'
+      : theme === 'light'
+      ? '/mera-logo-maroon.png'
+      : '/mera-logo-white.png'
+
     return (
       <div
         className={isHauseSubdomain ? 'hause-warm-shell' : undefined}
         style={{
-          minHeight: '100vh',
-          background: isHauseSubdomain ? '#F6F1EA' : 'var(--mera-bg)',
-          color: isHauseSubdomain ? '#261815' : 'var(--mera-text-primary)',
-          display: 'grid',
-          placeItems: 'center',
-          padding: 20,
+          minHeight: '100dvh',
+          position: 'relative',
+          overflow: 'hidden',
+          background: isHauseSubdomain
+            ? 'radial-gradient(circle at 18% 12%, rgba(122, 35, 45, 0.08), transparent 46%), radial-gradient(circle at 84% 88%, rgba(212, 155, 69, 0.12), transparent 50%), #F5EFE7'
+            : theme === 'light'
+            ? 'radial-gradient(circle at 20% 10%, rgba(98, 33, 40, 0.08), transparent 45%), radial-gradient(circle at 82% 88%, rgba(212, 155, 69, 0.09), transparent 48%), #F4EFE9'
+            : 'radial-gradient(circle at 18% 12%, rgba(122, 35, 45, 0.24), transparent 46%), radial-gradient(circle at 84% 86%, rgba(212, 155, 69, 0.08), transparent 50%), #110F10',
+          color: isLight ? '#1F1816' : '#FAF7F4',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between',
+          padding: '20px 20px 24px',
         }}
       >
-        <div style={{ width: 'min(420px, 100%)', display: 'grid', gap: 14 }}>
-          <div style={{ textAlign: 'center', marginBottom: 4 }}>
-            <img
-              src={isHauseSubdomain ? '/mera%20hause%20logo.png' : '/mera-logo-white.png'}
-              alt={isHauseSubdomain ? 'Méra Hause' : 'Méra'}
-              style={{ height: isHauseSubdomain ? 46 : 40, marginBottom: 10, objectFit: 'contain' }}
-            />
-            <p
+        {/* Minimal Top Bar */}
+        <div
+          style={{
+            width: '100%',
+            maxWidth: 960,
+            margin: '0 auto',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}
+        >
+          <span
+            style={{
+              fontSize: 11.5,
+              fontWeight: 700,
+              letterSpacing: '0.1em',
+              textTransform: 'uppercase',
+              color: isLight ? '#7A6A63' : 'rgba(250, 247, 244, 0.48)',
+            }}
+          >
+            {isHauseSubdomain ? 'Méra Hause · POS' : 'Méra SelfStudio · OS'}
+          </span>
+
+          {!isHauseSubdomain && (
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title="Ganti tema"
               style={{
-                fontSize: 11,
-                color: isHauseSubdomain ? '#75615A' : 'rgba(255,255,255,0.3)',
-                letterSpacing: '0.12em',
-                textTransform: 'uppercase',
-                fontWeight: 700,
+                width: 34,
+                height: 34,
+                borderRadius: 10,
+                border: isLight ? '1px solid rgba(44, 24, 16, 0.12)' : '1px solid rgba(255, 245, 238, 0.12)',
+                background: isLight ? 'rgba(255, 255, 255, 0.75)' : 'rgba(255, 255, 255, 0.05)',
+                color: isLight ? '#4A3C36' : 'rgba(250, 247, 244, 0.7)',
+                display: 'grid',
+                placeItems: 'center',
+                cursor: 'pointer',
               }}
             >
-              {isHauseSubdomain ? 'Cafe & Operational POS' : 'Operating System'}
-            </p>
-          </div>
+              {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+            </button>
+          )}
+        </div>
 
-          <Card>
-            <div style={{ padding: 18, display: 'grid', gap: 10 }}>
-              <button
-                onClick={handleCrewLogin}
-                style={{
-                  border: 'none',
-                  borderRadius: 14,
-                  background: '#622128',
-                  color: '#fff',
-                  fontWeight: 700,
-                  fontSize: 16,
-                  padding: '14px 16px',
-                  cursor: 'pointer',
-                }}
-              >
-                Crew
-              </button>
-              <button
-                onClick={() => {
-                  setShowOwnerPinPad(true)
-                  setOwnerPinError('')
-                  setOwnerPinInput('')
-                }}
-                style={{
-                  border: isHauseSubdomain ? '1.5px solid #D6C9B8' : '1px solid rgba(139,26,26,0.4)',
-                  borderRadius: 14,
-                  background: isHauseSubdomain ? '#FFFFFF' : 'rgba(139,26,26,0.12)',
-                  color: isHauseSubdomain ? '#261815' : '#fff',
-                  fontWeight: 700,
-                  fontSize: 16,
-                  padding: '14px 16px',
-                  cursor: 'pointer',
-                }}
-              >
-                Owner
-              </button>
-            </div>
-          </Card>
+        {/* Center Minimalist Crew Gate Card */}
+        <div style={{ width: 'min(390px, 100%)', margin: 'auto' }}>
+          <div
+            style={{
+              background: isLight ? 'rgba(255, 255, 255, 0.88)' : 'rgba(26, 22, 23, 0.84)',
+              backdropFilter: 'blur(20px)',
+              WebkitBackdropFilter: 'blur(20px)',
+              border: isLight ? '1px solid rgba(44, 24, 16, 0.1)' : '1px solid rgba(255, 245, 238, 0.1)',
+              borderRadius: 24,
+              padding: '34px 28px 28px',
+              boxShadow: isLight
+                ? '0 20px 50px rgba(44, 24, 16, 0.08)'
+                : '0 24px 60px rgba(0, 0, 0, 0.48)',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              textAlign: 'center',
+            }}
+          >
+            <img
+              src={logoSrc}
+              alt={isHauseSubdomain ? 'Méra Hause' : 'Méra SelfStudio'}
+              style={{
+                height: isHauseSubdomain ? 48 : 38,
+                objectFit: 'contain',
+                marginBottom: 22,
+              }}
+            />
 
-          {showOwnerPinPad && (
+            {/* Clean Live Clock */}
             <div
               style={{
-                position: 'fixed',
-                inset: 0,
-                background: 'linear-gradient(180deg, #1c1c1e 0%, #000000 100%)',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                zIndex: 1000,
-                fontFamily: 'var(--mera-font)',
+                fontSize: 44,
+                fontWeight: 700,
+                letterSpacing: '-0.03em',
+                lineHeight: 1,
+                fontVariantNumeric: 'tabular-nums',
+                color: isLight ? '#1F1816' : '#FAF7F4',
               }}
             >
-              {/* Time display — like iPhone lock screen */}
-              <p style={{
-                fontSize: 64,
-                fontWeight: 200,
-                letterSpacing: '-0.02em',
-                color: '#fff',
-                lineHeight: 1,
-                marginBottom: 6,
-              }}>
-                {new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false })}
-              </p>
-              <p style={{
-                fontSize: 17,
-                fontWeight: 400,
-                color: 'rgba(255,255,255,0.55)',
-                marginBottom: 40,
-              }}>
-                {new Date().toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long' })}
-              </p>
-
-              {/* Enter PIN label */}
-              <p style={{
-                fontSize: 17,
-                fontWeight: 400,
-                color: 'rgba(255,255,255,0.85)',
-                letterSpacing: '0.01em',
-                marginBottom: 20,
-              }}>
-                Enter PIN
-              </p>
-
-              {/* Dot indicators */}
-              <div
-                className={ownerPinError ? 'pin-shake' : undefined}
-                style={{ display: 'flex', gap: 16, marginBottom: 32 }}
-              >
-                {Array.from({ length: OWNER_PIN_LENGTH }).map((_, i) => (
-                  <span
-                    key={i}
-                    className={i < ownerPinInput.length ? 'pin-dot-filled' : undefined}
-                    style={{
-                      width: 14,
-                      height: 14,
-                      borderRadius: '50%',
-                      border: '2px solid rgba(139,26,26,0.55)',
-                      background: i < ownerPinInput.length ? '#622128' : 'transparent',
-                      transition: 'background 0.1s ease',
-                    }}
-                  />
-                ))}
-              </div>
-
-              {/* Error text */}
-              {ownerPinError && (
-                <p style={{ fontSize: 14, color: '#C89696', marginBottom: 12, marginTop: -16 }}>
-                  {ownerPinError}
-                </p>
-              )}
-
-              {/* Number pad */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, width: 270 }}>
-                {[
-                  { digit: '1', letters: '' },
-                  { digit: '2', letters: '' },
-                  { digit: '3', letters: '' },
-                  { digit: '4', letters: '' },
-                  { digit: '5', letters: '' },
-                  { digit: '6', letters: '' },
-                  { digit: '7', letters: '' },
-                  { digit: '8', letters: '' },
-                  { digit: '9', letters: '' },
-                ].map(({ digit, letters }) => (
-                  <button
-                    key={digit}
-                    onClick={() => handleOwnerDigit(digit)}
-                    style={{
-                      width: 78,
-                      height: 78,
-                      borderRadius: '50%',
-                      border: 'none',
-                      background: 'rgba(255,255,255,0.12)',
-                      color: '#fff',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      justifySelf: 'center',
-                      gap: 0,
-                      cursor: 'pointer',
-                      WebkitTapHighlightColor: 'transparent',
-                    }}
-                    onMouseDown={(e) => {
-                      (e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.35)'
-                    }}
-                    onMouseUp={(e) => {
-                      (e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.12)'
-                    }}
-                    onMouseLeave={(e) => {
-                      (e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.12)'
-                    }}
-                  >
-                    <span style={{ fontSize: 32, fontWeight: 300, lineHeight: 1.1 }}>{digit}</span>
-                    {letters && (
-                      <span style={{ fontSize: 9, fontWeight: 600, letterSpacing: '0.14em', color: 'rgba(255,255,255,0.7)', lineHeight: 1 }}>
-                        {letters}
-                      </span>
-                    )}
-                  </button>
-                ))}
-
-                {/* Bottom row: Cancel — 0 — Delete */}
-                <button
-                  onClick={() => {
-                    setShowOwnerPinPad(false)
-                    setOwnerPinInput('')
-                    setOwnerPinError('')
-                  }}
-                  style={{
-                    background: 'transparent',
-                    border: 'none',
-                    color: 'rgba(255,255,255,0.55)',
-                    fontSize: 16,
-                    fontWeight: 400,
-                    justifySelf: 'center',
-                    alignSelf: 'center',
-                    cursor: 'pointer',
-                  }}
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={() => handleOwnerDigit('0')}
-                  style={{
-                    width: 78,
-                    height: 78,
-                    borderRadius: '50%',
-                    border: 'none',
-                    background: 'rgba(255,255,255,0.12)',
-                    color: '#fff',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    justifySelf: 'center',
-                    cursor: 'pointer',
-                    WebkitTapHighlightColor: 'transparent',
-                  }}
-                  onMouseDown={(e) => {
-                    (e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.35)'
-                  }}
-                  onMouseUp={(e) => {
-                    (e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.12)'
-                  }}
-                  onMouseLeave={(e) => {
-                    (e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.12)'
-                  }}
-                >
-                  <span style={{ fontSize: 32, fontWeight: 300, lineHeight: 1.1 }}>0</span>
-                </button>
-                {ownerPinInput.length > 0 ? (
-                  <button
-                    onClick={() => setOwnerPinInput((prev) => prev.slice(0, -1))}
-                    style={{
-                      background: 'transparent',
-                      border: 'none',
-                      color: 'rgba(255,255,255,0.55)',
-                      fontSize: 16,
-                      fontWeight: 400,
-                      justifySelf: 'center',
-                      alignSelf: 'center',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 4,
-                    }}
-                  >
-                    <Delete size={18} />
-                  </button>
-                ) : <div />}
-              </div>
+              {gateClock}
             </div>
-          )}
+            <div
+              style={{
+                fontSize: 12.5,
+                fontWeight: 500,
+                color: isLight ? '#7A6A63' : 'rgba(250, 247, 244, 0.52)',
+                marginTop: 7,
+              }}
+            >
+              {gateDateLabel}
+            </div>
+
+            <div
+              style={{
+                width: '100%',
+                height: 1,
+                background: isLight ? 'rgba(44, 24, 16, 0.08)' : 'rgba(255, 245, 238, 0.08)',
+                margin: '22px 0 22px',
+              }}
+            />
+
+            <button
+              type="button"
+              onClick={handleCrewLogin}
+              style={{
+                width: '100%',
+                height: 48,
+                border: 'none',
+                borderRadius: 14,
+                background: 'linear-gradient(135deg, #622128 0%, #832D37 100%)',
+                color: '#FFFFFF',
+                fontWeight: 700,
+                fontSize: 15,
+                letterSpacing: '-0.01em',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                boxShadow: '0 10px 24px rgba(98, 33, 40, 0.28)',
+              }}
+            >
+              <span>Let&apos;s Go!</span>
+              <span style={{ fontSize: 16, lineHeight: 1 }}>→</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Minimal Footer */}
+        <div
+          style={{
+            textAlign: 'center',
+            fontSize: 11,
+            color: isLight ? '#9C8E88' : 'rgba(250, 247, 244, 0.3)',
+            letterSpacing: '0.04em',
+          }}
+        >
+          {isHauseSubdomain ? 'Méra Hause Operational Terminal' : 'Méra SelfStudio Operational Terminal'}
         </div>
       </div>
     )
@@ -5656,19 +5562,77 @@ export default function App() {
       })()}
 
       {role === 'crew' && (!isDashboardUnlocked || showCrewAttendanceOverlay) && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(3px)', zIndex: 999, display: 'grid', placeItems: 'center', padding: 16 }}>
-          <div style={{ width: 'min(920px, 100%)', maxHeight: '90vh', overflow: 'auto', border: '1px solid var(--mera-border)', borderRadius: 20, background: 'var(--mera-surface)', boxShadow: 'var(--mera-shadow-xl)' }}>
-            <div style={{ padding: 14, borderBottom: '1px solid var(--mera-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-              <p style={{ fontSize: 14, fontWeight: 700, color: 'var(--mera-text-secondary)' }}>{isDashboardUnlocked ? 'Attendance Board' : 'Clock in to access dashboard'}</p>
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(12, 10, 10, 0.72)',
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)',
+            zIndex: 999,
+            display: 'grid',
+            placeItems: 'center',
+            padding: 16,
+          }}
+        >
+          <div
+            style={{
+              width: 'min(960px, 100%)',
+              maxHeight: '92vh',
+              overflow: 'auto',
+              border: '1px solid var(--mera-border-strong)',
+              borderRadius: 22,
+              background: 'var(--mera-surface)',
+              boxShadow: 'var(--mera-shadow-xl)',
+            }}
+          >
+            <div
+              style={{
+                padding: '16px 20px',
+                borderBottom: '1px solid var(--mera-border)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                position: 'sticky',
+                top: 0,
+                background: 'var(--mera-surface)',
+                zIndex: 5,
+              }}
+            >
+              <div>
+                <p style={{ fontSize: 15, fontWeight: 800, color: 'var(--mera-text-primary)', margin: 0, letterSpacing: '-0.01em' }}>
+                  {isDashboardUnlocked
+                    ? 'Papan Absensi'
+                    : isHauseSubdomain
+                    ? 'Absensi Masuk · Méra Hause'
+                    : 'Absensi Masuk · Méra SelfStudio'}
+                </p>
+                <p style={{ fontSize: 12, color: 'var(--mera-text-tertiary)', marginTop: 2 }}>
+                  {isDashboardUnlocked
+                    ? 'Kelola absensi kru dan jadwal mingguan'
+                    : 'Pilih namamu lalu lakukan Clock-In untuk membuka dashboard'}
+                </p>
+              </div>
               <button
+                type="button"
                 onClick={isDashboardUnlocked ? () => setShowCrewAttendanceOverlay(false) : handleLogout}
-                style={{ border: '1px solid var(--mera-border-strong)', borderRadius: 10, background: 'var(--mera-surface-raised)', color: 'var(--mera-text-secondary)', fontWeight: 600, fontSize: 12, padding: '8px 14px' }}
+                style={{
+                  border: '1px solid var(--mera-border-strong)',
+                  borderRadius: 10,
+                  background: 'var(--mera-surface-raised)',
+                  color: 'var(--mera-text-primary)',
+                  fontWeight: 600,
+                  fontSize: 12.5,
+                  padding: '8px 14px',
+                  cursor: 'pointer',
+                }}
               >
-                {isDashboardUnlocked ? 'Close' : 'Back'}
+                {isDashboardUnlocked ? 'Tutup' : 'Kembali'}
               </button>
             </div>
 
-            <div style={{ padding: 14 }}>
+            <div style={{ padding: 18 }}>
               <AttendanceBoard
                 onLogout={handleLogout}
                 scope={isHauseSubdomain ? 'cafe' : 'studio'}
@@ -5680,12 +5644,13 @@ export default function App() {
                   if (isHauseSubdomain) {
                     setView('cafe_pos');
                   }
-                setAttendance(prev => {
-                  if (prev.some(a => a.crew_id === crewId && a.status === 'ACTIVE')) return prev;
-                  return [...prev, { crew_id: crewId, status: 'ACTIVE' } as any];
-                });
-                setShowCrewAttendanceOverlay(false);
-              }} />
+                  setAttendance(prev => {
+                    if (prev.some(a => a.crew_id === crewId && a.status === 'ACTIVE')) return prev;
+                    return [...prev, { crew_id: crewId, status: 'ACTIVE' } as any];
+                  });
+                  setShowCrewAttendanceOverlay(false);
+                }}
+              />
             </div>
           </div>
         </div>

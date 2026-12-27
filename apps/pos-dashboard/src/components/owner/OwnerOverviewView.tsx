@@ -3,51 +3,112 @@ import {
   ArrowRight,
   Award,
   Banknote,
-  Calendar,
   Camera,
-  Clock3,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Coffee,
   CreditCard,
   QrCode,
   RefreshCw,
+  ShieldAlert,
+  Target,
   TrendingDown,
   TrendingUp,
   Users,
   Wallet,
+  X,
 } from 'lucide-react'
-import { createPOSClient } from '@mera/supabase'
-import type { Attendance, Crew, Expense, Registration, Transaction } from '@mera/supabase'
+import {
+  createPOSClient,
+  MPC_HAUSE_STAMP_TARGET,
+  type Attendance,
+  type Crew,
+  type Expense,
+  type MpcMember,
+  type MpcStampClaimWithMember,
+  type Transaction,
+} from '@mera/supabase'
 import type { CafeOrder } from '../cafe/types'
+import { CafeExpensesView } from '../cafe/CafeExpensesView'
+import { restoreStockForVoidedOrder } from '../cafe/cafeStockSync'
 import { isCafeCrew } from '../AttendanceBoard'
+import { OwnerStudioExpensesView } from './OwnerStudioExpensesView'
 import {
   fmtRp,
   fmtRpCompact,
-  fmtWibShortDate,
-  fmtWibTime,
   getOwnerDateRange,
   getWibToday,
   isCafeExpenseRow,
-  toWibDateKey,
   type OwnerPeriodKey,
 } from './ownerUtils'
 
 const supabase = createPOSClient()
 
+const WEEKDAY_TARGET_PER_UNIT = 1_000_000
+const WEEKEND_TARGET_PER_UNIT = 2_000_000
+
 interface OwnerOverviewViewProps {
+  theme: 'light' | 'dark'
   onNavigate: (tab: 'finance' | 'attendance' | 'members' | 'settings', subTab?: string) => void
 }
 
-interface FeedEntry {
-  id: string
-  unit: 'studio' | 'hause'
-  title: string
-  subtitle: string
-  amount: number
-  method: string
-  createdAt: string
+interface ParsedVoidRequest {
+  by: string
+  at: string
+  reason: string
 }
 
-export const OwnerOverviewView: React.FC<OwnerOverviewViewProps> = ({ onNavigate }) => {
+function parseVoidRequest(notes?: string | null): ParsedVoidRequest | null {
+  if (!notes) return null
+  const m = notes.match(/\[AJUKAN_VOID\|([^|\]]+)\|([^|\]]+)\|([^\]]+)\]/)
+  if (!m) return null
+  return { by: m[1], at: m[2], reason: m[3] }
+}
+
+function stripVoidRequest(notes?: string | null): string {
+  if (!notes) return ''
+  return notes
+    .replace(/\s*\|\s*\[AJUKAN_VOID\|[^\]]+\]/g, '')
+    .replace(/\[AJUKAN_VOID\|[^\]]+\]\s*\|\s*/g, '')
+    .replace(/\[AJUKAN_VOID\|[^\]]+\]/g, '')
+    .trim()
+}
+
+function computePeriodTarget(startDate: string, endDate: string): {
+  perUnit: number
+  weekdays: number
+  weekends: number
+  isSingleDay: boolean
+  isWeekendDay: boolean
+  label: string
+} {
+  const cur = new Date(`${startDate}T12:00:00Z`)
+  const end = new Date(`${endDate}T12:00:00Z`)
+  let weekdays = 0
+  let weekends = 0
+  let guard = 0
+  while (cur <= end && guard < 400) {
+    const dow = cur.getUTCDay()
+    if (dow === 0 || dow === 6) weekends += 1
+    else weekdays += 1
+    cur.setUTCDate(cur.getUTCDate() + 1)
+    guard += 1
+  }
+  const perUnit = weekdays * WEEKDAY_TARGET_PER_UNIT + weekends * WEEKEND_TARGET_PER_UNIT
+  const isSingleDay = weekdays + weekends === 1
+  const isWeekendDay = isSingleDay && weekends === 1
+  const label = isSingleDay
+    ? isWeekendDay
+      ? 'Target Weekend · Rp 2 jt / unit'
+      : 'Target Weekday · Rp 1 jt / unit'
+    : `${weekdays} WD (1jt) + ${weekends} WE (2jt) · ${fmtRpCompact(perUnit)} / unit`
+
+  return { perUnit, weekdays, weekends, isSingleDay, isWeekendDay, label }
+}
+
+export const OwnerOverviewView: React.FC<OwnerOverviewViewProps> = ({ theme, onNavigate }) => {
   const [period, setPeriod] = useState<OwnerPeriodKey>('today')
   const [loading, setLoading] = useState(true)
   const [transactions, setTransactions] = useState<Transaction[]>([])
@@ -56,21 +117,57 @@ export const OwnerOverviewView: React.FC<OwnerOverviewViewProps> = ({ onNavigate
   const [attendances, setAttendances] = useState<Attendance[]>([])
   const [todayAttendances, setTodayAttendances] = useState<Attendance[]>([])
   const [crews, setCrews] = useState<Crew[]>([])
-  const [todayBookings, setTodayBookings] = useState<Registration[]>([])
-  const [activeMembersCount, setActiveMembersCount] = useState<number>(0)
-  const [chartTx, setChartTx] = useState<Transaction[]>([])
-  const [chartOrders, setChartOrders] = useState<CafeOrder[]>([])
+
+  // Owner confirmations queue (not scoped by period so nothing is missed)
+  const [pendingVoidOrders, setPendingVoidOrders] = useState<CafeOrder[]>([])
+  const [pendingStampClaims, setPendingStampClaims] = useState<MpcStampClaimWithMember[]>([])
+  const [pendingMembers, setPendingMembers] = useState<MpcMember[]>([])
+  const [busyKey, setBusyKey] = useState<string | null>(null)
+  const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+  const [expenseTab, setExpenseTab] = useState<'studio' | 'hause'>('studio')
+  const [expensesExpanded, setExpensesExpanded] = useState(true)
+  const [now, setNow] = useState(() => new Date())
+
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(new Date()), 15_000)
+    return () => window.clearInterval(t)
+  }, [])
+
+  const wibDayLabel = useMemo(
+    () =>
+      now.toLocaleDateString('id-ID', {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+        timeZone: 'Asia/Jakarta',
+      }),
+    [now]
+  )
+
+  const wibTimeLabel = useMemo(
+    () =>
+      now.toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+        timeZone: 'Asia/Jakarta',
+      }),
+    [now]
+  )
 
   const range = useMemo(() => getOwnerDateRange(period), [period])
   const todayStr = useMemo(() => getWibToday(), [])
 
+  const showToast = useCallback((type: 'ok' | 'err', text: string) => {
+    setToast({ type, text })
+    window.setTimeout(() => {
+      setToast((prev) => (prev?.text === text ? null : prev))
+    }, 3200)
+  }, [])
+
   const loadData = useCallback(async () => {
     setLoading(true)
     try {
-      // Ensure chart always has at least 7 days when viewing "today"
-      const sevenDaysRange = getOwnerDateRange('7d')
-      const fetchStartIso = period === 'today' ? sevenDaysRange.startIso : range.startIso
-
       const [
         txRes,
         cafeRes,
@@ -78,21 +175,22 @@ export const OwnerOverviewView: React.FC<OwnerOverviewViewProps> = ({ onNavigate
         attRes,
         todayAttRes,
         crewRes,
-        regRes,
-        memberCountRes,
+        voidOrdersRes,
+        stampClaimsRes,
+        pendingMembersRes,
       ] = await Promise.all([
         supabase
           .from('transactions')
           .select('*')
           .eq('status', 'PAID')
-          .gte('created_at', fetchStartIso)
+          .gte('created_at', range.startIso)
           .lte('created_at', range.endIso)
           .order('created_at', { ascending: false }),
         supabase
           .from('cafe_orders')
           .select('*')
           .eq('status', 'PAID')
-          .gte('created_at', fetchStartIso)
+          .gte('created_at', range.startIso)
           .lte('created_at', range.endIso)
           .order('created_at', { ascending: false }),
         supabase
@@ -114,48 +212,42 @@ export const OwnerOverviewView: React.FC<OwnerOverviewViewProps> = ({ onNavigate
           .lte('clock_in', `${todayStr}T23:59:59+07:00`)
           .order('clock_in', { ascending: false }),
         supabase.from('crew').select('*').order('nama', { ascending: true }),
-        supabase
-          .from('registrations')
+        // All PAID cafe orders that carry a pending void request tag
+        (supabase.from('cafe_orders') as any)
           .select('*')
-          .eq('preferred_date', todayStr)
-          .neq('status', 'EXPIRED'),
-        supabase
-          .from('mpc_members')
-          .select('id', { count: 'exact', head: true })
-          .eq('status', 'active'),
+          .eq('status', 'PAID')
+          .ilike('notes', '%[AJUKAN_VOID|%')
+          .order('created_at', { ascending: false }),
+        // Pending MPC stamp claims
+        (supabase.from('mera_member_stamp_claims') as any)
+          .select('*, mera_members(id, member_code, full_name, instagram_handle, hause_stamps, has_vip_badge, status)')
+          .eq('approval_status', 'pending')
+          .order('created_at', { ascending: true }),
+        // Pending MPC member activations
+        (supabase.from('mera_members') as any)
+          .select('*')
+          .eq('status', 'pending_payment')
+          .order('created_at', { ascending: false })
+          .limit(10),
       ])
 
-      const allTx = (txRes.data || []) as Transaction[]
-      const allOrders = (cafeRes.data || []) as CafeOrder[]
-
-      setChartTx(allTx)
-      setChartOrders(allOrders)
-
-      // Filter strictly to selected period for KPI cards
-      setTransactions(
-        allTx.filter((t) => {
-          const dk = toWibDateKey(t.created_at)
-          return dk >= range.startDate && dk <= range.endDate
-        })
-      )
-      setCafeOrders(
-        allOrders.filter((o) => {
-          const dk = toWibDateKey(o.created_at)
-          return dk >= range.startDate && dk <= range.endDate
-        })
-      )
+      setTransactions((txRes.data || []) as Transaction[])
+      setCafeOrders((cafeRes.data || []) as CafeOrder[])
       setExpenses((expRes.data || []) as Expense[])
       setAttendances((attRes.data || []) as Attendance[])
       setTodayAttendances((todayAttRes.data || []) as Attendance[])
       setCrews((crewRes.data || []) as Crew[])
-      setTodayBookings((regRes.data || []) as Registration[])
-      setActiveMembersCount(memberCountRes.count ?? 0)
+
+      const rawVoids = (voidOrdersRes.data || []) as CafeOrder[]
+      setPendingVoidOrders(rawVoids.filter((o) => Boolean(parseVoidRequest(o.notes))))
+      setPendingStampClaims((stampClaimsRes.data || []) as MpcStampClaimWithMember[])
+      setPendingMembers((pendingMembersRes.data || []) as MpcMember[])
     } catch (err) {
       console.error('OwnerOverview load error:', err)
     } finally {
       setLoading(false)
     }
-  }, [period, range.endDate, range.endIso, range.startDate, range.startIso, todayStr])
+  }, [range.endDate, range.endIso, range.startDate, range.startIso, todayStr])
 
   useEffect(() => {
     loadData()
@@ -182,6 +274,10 @@ export const OwnerOverviewView: React.FC<OwnerOverviewViewProps> = ({ onNavigate
       .reduce((s, o) => s + Number(o.total_amount || 0), 0)
     const hauseNonCash = hauseRev - hauseCash
 
+    const totalRev = studioRev + hauseRev
+    const totalCash = studioCash + hauseCash
+    const totalNonCash = studioNonCash + hauseNonCash
+
     // Expenses Split
     let studioExp = 0
     let hauseExp = 0
@@ -190,6 +286,7 @@ export const OwnerOverviewView: React.FC<OwnerOverviewViewProps> = ({ onNavigate
       if (isCafeExpenseRow(e)) hauseExp += amt
       else studioExp += amt
     })
+    const totalExp = studioExp + hauseExp
 
     // Payroll estimate in period
     let studioPayroll = 0
@@ -203,12 +300,10 @@ export const OwnerOverviewView: React.FC<OwnerOverviewViewProps> = ({ onNavigate
       if (isCafeCrew(crew)) hausePayroll += net
       else studioPayroll += net
     })
-
-    const totalRev = studioRev + hauseRev
-    const totalExp = studioExp + hauseExp
     const totalPayroll = studioPayroll + hausePayroll
     const netOperating = totalRev - totalExp
     const netAfterPayroll = totalRev - totalExp - totalPayroll
+
     const studioPct = totalRev > 0 ? Math.round((studioRev / totalRev) * 100) : 50
     const hausePct = totalRev > 0 ? 100 - studioPct : 50
 
@@ -216,120 +311,200 @@ export const OwnerOverviewView: React.FC<OwnerOverviewViewProps> = ({ onNavigate
       studioRev,
       studioCash,
       studioNonCash,
-      studioExp,
-      studioPayroll,
       studioCount: transactions.length,
       hauseRev,
       hauseCash,
       hauseNonCash,
-      hauseExp,
-      hausePayroll,
       hauseCount: cafeOrders.length,
       totalRev,
+      totalCash,
+      totalNonCash,
+      totalCount: transactions.length + cafeOrders.length,
+      studioExp,
+      hauseExp,
       totalExp,
       totalPayroll,
       netOperating,
       netAfterPayroll,
-      totalCash: studioCash + hauseCash,
-      totalNonCash: studioNonCash + hauseNonCash,
-      totalCount: transactions.length + cafeOrders.length,
       studioPct,
       hausePct,
     }
   }, [transactions, cafeOrders, expenses, attendances, crewMap])
 
-  // Daily stacked bar chart data
-  const dailySeries = useMemo(() => {
-    const startKey = period === 'today' ? getOwnerDateRange('7d').startDate : range.startDate
-    const endKey = range.endDate
-    const days: Array<{ date: string; studio: number; hause: number }> = []
-    const cur = new Date(`${startKey}T12:00:00+07:00`)
-    const end = new Date(`${endKey}T12:00:00+07:00`)
+  const targetInfo = useMemo(
+    () => computePeriodTarget(range.startDate, range.endDate),
+    [range.startDate, range.endDate]
+  )
 
-    // Cap at last 14 days for clean display if cycle/month is long
-    const dayMap = new Map<string, { studio: number; hause: number }>()
-    while (cur <= end) {
-      const dk = toWibDateKey(cur.toISOString())
-      dayMap.set(dk, { studio: 0, hause: 0 })
-      cur.setDate(cur.getDate() + 1)
+  const studioTargetPct = targetInfo.perUnit > 0 ? Math.round((metrics.studioRev / targetInfo.perUnit) * 100) : 0
+  const hauseTargetPct = targetInfo.perUnit > 0 ? Math.round((metrics.hauseRev / targetInfo.perUnit) * 100) : 0
+
+  const totalPendingApprovals =
+    pendingVoidOrders.length + pendingStampClaims.length + pendingMembers.length
+
+  // ── Owner Confirmation Handlers ──
+  const handleApproveVoid = async (ord: CafeOrder) => {
+    const req = parseVoidRequest(ord.notes)
+    setBusyKey(`void-acc-${ord.id}`)
+    try {
+      const stamp = new Date().toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })
+      const reqPart = req?.by ? ` · Diajukan: ${req.by}` : ''
+      const reasonPart = req?.reason ? ` · Alasan: ${req.reason}` : ''
+      const auditNote = `[VOID oleh Owner · ${stamp}${reqPart}${reasonPart}]`
+      const nextNotes = [stripVoidRequest(ord.notes), auditNote].filter(Boolean).join(' | ')
+
+      const { error } = await (supabase.from('cafe_orders') as any)
+        .update({ status: 'CANCELLED', notes: nextNotes })
+        .eq('id', ord.id)
+      if (error) throw new Error(error.message)
+
+      const restored = await restoreStockForVoidedOrder(ord.order_number, 'Owner')
+      setPendingVoidOrders((prev) => prev.filter((o) => o.id !== ord.id))
+      setCafeOrders((prev) => prev.filter((o) => o.id !== ord.id))
+      showToast(
+        'ok',
+        restored > 0
+          ? `Void #${ord.order_number} di-ACC · ${restored} stok bahan dikembalikan`
+          : `Void #${ord.order_number} di-ACC oleh Owner`
+      )
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Gagal ACC void transaksi.')
+    } finally {
+      setBusyKey(null)
     }
+  }
 
-    chartTx.forEach((t) => {
-      const dk = toWibDateKey(t.created_at)
-      const entry = dayMap.get(dk)
-      if (entry) entry.studio += Number(t.total_amount || 0)
-    })
-    chartOrders.forEach((o) => {
-      const dk = toWibDateKey(o.created_at)
-      const entry = dayMap.get(dk)
-      if (entry) entry.hause += Number(o.total_amount || 0)
-    })
+  const handleRejectVoid = async (ord: CafeOrder) => {
+    setBusyKey(`void-rej-${ord.id}`)
+    try {
+      const stamp = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+      const baseNotes = stripVoidRequest(ord.notes)
+      const nextNotes = [baseNotes, `[VOID DITOLAK Owner · ${stamp}]`].filter(Boolean).join(' | ')
 
-    dayMap.forEach((val, date) => {
-      days.push({ date, ...val })
-    })
-    const sliced = days.slice(-14)
-    const maxVal = Math.max(1, ...sliced.map((d) => d.studio + d.hause))
-    return { items: sliced, maxVal }
-  }, [chartTx, chartOrders, period, range.endDate, range.startDate])
+      const { error } = await (supabase.from('cafe_orders') as any)
+        .update({ notes: nextNotes })
+        .eq('id', ord.id)
+      if (error) throw new Error(error.message)
 
-  // Combined recent activity feed
-  const recentFeed = useMemo<FeedEntry[]>(() => {
-    const studioItems: FeedEntry[] = transactions.slice(0, 12).map((t) => ({
-      id: `st-${t.id}`,
-      unit: 'studio',
-      title: t.session_id || 'Sesi Studio',
-      subtitle: t.discount_amount > 0 ? `Diskon ${fmtRp(t.discount_amount)}` : 'Méra SelfStudio',
-      amount: Number(t.total_amount || 0),
-      method: t.payment_method || '—',
-      createdAt: t.created_at,
-    }))
-    const hauseItems: FeedEntry[] = cafeOrders.slice(0, 12).map((o) => ({
-      id: `hs-${o.id}`,
-      unit: 'hause',
-      title: o.customer_name ? `${o.customer_name} · ${o.order_number}` : o.order_number,
-      subtitle: o.order_type === 'DINE_IN' ? `Dine-in${o.table_number ? ` Meja ${o.table_number}` : ''}` : 'Takeaway',
-      amount: Number(o.total_amount || 0),
-      method: o.payment_method || '—',
-      createdAt: o.created_at,
-    }))
-    return [...studioItems, ...hauseItems]
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-      .slice(0, 10)
-  }, [transactions, cafeOrders])
+      setPendingVoidOrders((prev) => prev.filter((o) => o.id !== ord.id))
+      showToast('ok', `Pengajuan void #${ord.order_number} ditolak · transaksi tetap aktif`)
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Gagal menolak pengajuan void.')
+    } finally {
+      setBusyKey(null)
+    }
+  }
+
+  const handleApproveStampClaim = async (claim: MpcStampClaimWithMember) => {
+    const m = claim.mera_members
+    if (!m) {
+      showToast('err', 'Data member tidak ditemukan.')
+      return
+    }
+    setBusyKey(`stamp-acc-${claim.id}`)
+    try {
+      const stampsToAdd = claim.calculated_stamps === 2 ? 2 : 1
+      const nextHause = Math.min(MPC_HAUSE_STAMP_TARGET, m.hause_stamps + stampsToAdd)
+      const unlockVip = m.has_vip_badge || nextHause >= MPC_HAUSE_STAMP_TARGET
+
+      const { error: claimErr } = await (supabase.from('mera_member_stamp_claims') as any)
+        .update({
+          approval_status: 'approved',
+          calculated_stamps: stampsToAdd,
+        })
+        .eq('id', claim.id)
+      if (claimErr) throw new Error(claimErr.message)
+
+      const { error: memberErr } = await (supabase.from('mera_members') as any)
+        .update({
+          hause_stamps: nextHause,
+          has_vip_badge: unlockVip,
+        })
+        .eq('id', m.id)
+      if (memberErr) throw new Error(memberErr.message)
+
+      await (supabase.from('mera_member_redemptions') as any).insert({
+        member_id: m.id,
+        benefit_type: 'hause_stamp_add',
+        notes: `Struk ${claim.receipt_number ?? '-'} (${claim.receipt_date}, Rp ${Number(claim.detected_total).toLocaleString('id-ID')}) → +${stampsToAdd} Stamp (${m.hause_stamps} → ${nextHause})`,
+        staff_name: 'Owner',
+      })
+
+      setPendingStampClaims((prev) => prev.filter((c) => c.id !== claim.id))
+      showToast('ok', `Klaim stamp ${m.full_name} di-ACC (+${stampsToAdd} Stamp Hause)`)
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Gagal menyetujui klaim stamp.')
+    } finally {
+      setBusyKey(null)
+    }
+  }
+
+  const handleRejectStampClaim = async (claim: MpcStampClaimWithMember) => {
+    setBusyKey(`stamp-rej-${claim.id}`)
+    try {
+      const { error } = await (supabase.from('mera_member_stamp_claims') as any)
+        .update({ approval_status: 'rejected' })
+        .eq('id', claim.id)
+      if (error) throw new Error(error.message)
+
+      setPendingStampClaims((prev) => prev.filter((c) => c.id !== claim.id))
+      showToast('ok', 'Klaim stamp struk ditolak.')
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Gagal menolak klaim stamp.')
+    } finally {
+      setBusyKey(null)
+    }
+  }
 
   return (
     <div>
-      {/* Period Selector & Refresh */}
-      <div className="owner-subtabs-bar">
-        <div className="owner-segmented" role="tablist" aria-label="Periode Laporan">
-          {(
-            [
-              ['today', 'Hari Ini'],
-              ['7d', '7 Hari'],
-              ['cycle', 'Siklus 26–25'],
-              ['month', 'Bulan Ini'],
-            ] as Array<[OwnerPeriodKey, string]>
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              className={`owner-seg-btn ${period === key ? 'active' : ''}`}
-              onClick={() => setPeriod(key)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+      {/* Top Row: Hari & Jam + Pills Rentang Tanggal + Refresh */}
+      <div className="owner-overview-bar">
+        <div className="owner-overview-bar-head">
+          <div className="owner-overview-clock">
+            <span className="owner-overview-clock-day">{wibDayLabel}</span>
+            <span className="owner-overview-clock-dot">·</span>
+            <span className="owner-overview-clock-time">{wibTimeLabel} WIB</span>
+          </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontSize: 12, color: 'var(--mera-text-secondary)' }}>{range.label}</span>
           <button
             type="button"
-            className="owner-icon-btn"
+            className="owner-icon-btn owner-overview-refresh-mobile"
             onClick={loadData}
             disabled={loading}
-            title="Refresh data"
+            title={`Refresh (${range.label})`}
+          >
+            <RefreshCw size={14} className={loading ? 'spin' : undefined} />
+          </button>
+        </div>
+
+        <div className="owner-overview-controls">
+          <div className="owner-segmented owner-overview-pills" role="tablist" aria-label="Periode Laporan">
+            {(
+              [
+                ['today', 'Hari Ini'],
+                ['7d', '7 Hari'],
+                ['cycle', 'Siklus 26–25'],
+                ['month', 'Bulan Ini'],
+              ] as Array<[OwnerPeriodKey, string]>
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                className={`owner-seg-btn ${period === key ? 'active' : ''}`}
+                onClick={() => setPeriod(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            className="owner-icon-btn owner-overview-refresh-desktop"
+            onClick={loadData}
+            disabled={loading}
+            title={`Refresh (${range.label})`}
           >
             <RefreshCw size={14} className={loading ? 'spin' : undefined} />
             <span>Refresh</span>
@@ -337,9 +512,108 @@ export const OwnerOverviewView: React.FC<OwnerOverviewViewProps> = ({ onNavigate
         </div>
       </div>
 
-      {/* Hero KPI Cards */}
-      <div className="owner-kpi-grid">
-        <div className="owner-kpi-card hero">
+      {/* Business Unit Split Card (Top) */}
+      <div className="owner-card" style={{ marginBottom: 18 }}>
+        <div className="owner-unit-grid">
+          <div className="owner-unit-box">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10 }}>
+              <img
+                src={theme === 'dark' ? '/mera-logo-white.png' : '/mera-logo-maroon.png'}
+                alt="Méra"
+                className="owner-unit-logo-mera"
+              />
+              <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--mera-text-secondary)' }}>
+                {metrics.studioCount} sesi · {metrics.studioPct}%
+              </span>
+            </div>
+            <div style={{ fontSize: 20, fontWeight: 700, letterSpacing: '-0.02em', marginBottom: 4, fontVariantNumeric: 'tabular-nums' }}>
+              {fmtRp(metrics.studioRev)}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--mera-text-secondary)' }}>
+              Exp: {fmtRpCompact(metrics.studioExp)} · Net: {fmtRpCompact(metrics.studioRev - metrics.studioExp)}
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--mera-text-tertiary)', marginTop: 4 }}>
+              Cash {fmtRpCompact(metrics.studioCash)} · QRIS {fmtRpCompact(metrics.studioNonCash)}
+            </div>
+
+            {/* Target Bar Studio */}
+            <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--mera-border)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, fontSize: 11 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--mera-text-secondary)', fontWeight: 600 }}>
+                  <Target size={11} />
+                  {targetInfo.isSingleDay
+                    ? `Target ${targetInfo.isWeekendDay ? 'Weekend' : 'Weekday'} (${fmtRpCompact(targetInfo.perUnit)})`
+                    : `Target (${fmtRpCompact(targetInfo.perUnit)})`}
+                </span>
+                <span className={`owner-pill ${studioTargetPct >= 100 ? 'success' : 'studio'}`} style={{ padding: '1px 7px', fontSize: 10.5 }}>
+                  {studioTargetPct >= 100 ? `✓ ${studioTargetPct}%` : `${studioTargetPct}%`}
+                </span>
+              </div>
+              <div className="owner-target-track" style={{ height: 7 }}>
+                <div
+                  className={`owner-target-fill-studio${studioTargetPct >= 100 ? ' owner-target-fill-done' : ''}`}
+                  style={{ width: `${Math.min(100, studioTargetPct)}%` }}
+                />
+              </div>
+              <div style={{ fontSize: 10.5, color: studioTargetPct >= 100 ? 'var(--mera-success)' : 'var(--mera-text-tertiary)' }}>
+                {metrics.studioRev >= targetInfo.perUnit
+                  ? `Tercapai (+${fmtRpCompact(metrics.studioRev - targetInfo.perUnit)})`
+                  : `Kurang ${fmtRpCompact(targetInfo.perUnit - metrics.studioRev)}`}
+              </div>
+            </div>
+          </div>
+
+          <div className="owner-unit-box">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10 }}>
+              <img
+                src="/mera%20hause%20logo.png"
+                alt="Méra Hause"
+                className="owner-unit-logo-hause"
+              />
+              <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--mera-text-secondary)' }}>
+                {metrics.hauseCount} order · {metrics.hausePct}%
+              </span>
+            </div>
+            <div style={{ fontSize: 20, fontWeight: 700, letterSpacing: '-0.02em', marginBottom: 4, fontVariantNumeric: 'tabular-nums' }}>
+              {fmtRp(metrics.hauseRev)}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--mera-text-secondary)' }}>
+              Exp: {fmtRpCompact(metrics.hauseExp)} · Net: {fmtRpCompact(metrics.hauseRev - metrics.hauseExp)}
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--mera-text-tertiary)', marginTop: 4 }}>
+              Cash {fmtRpCompact(metrics.hauseCash)} · QRIS {fmtRpCompact(metrics.hauseNonCash)}
+            </div>
+
+            {/* Target Bar Méra Hause */}
+            <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--mera-border)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, fontSize: 11 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--mera-text-secondary)', fontWeight: 600 }}>
+                  <Target size={11} />
+                  {targetInfo.isSingleDay
+                    ? `Target ${targetInfo.isWeekendDay ? 'Weekend' : 'Weekday'} (${fmtRpCompact(targetInfo.perUnit)})`
+                    : `Target (${fmtRpCompact(targetInfo.perUnit)})`}
+                </span>
+                <span className={`owner-pill ${hauseTargetPct >= 100 ? 'success' : 'hause'}`} style={{ padding: '1px 7px', fontSize: 10.5 }}>
+                  {hauseTargetPct >= 100 ? `✓ ${hauseTargetPct}%` : `${hauseTargetPct}%`}
+                </span>
+              </div>
+              <div className="owner-target-track" style={{ height: 7 }}>
+                <div
+                  className={`owner-target-fill-hause${hauseTargetPct >= 100 ? ' owner-target-fill-done' : ''}`}
+                  style={{ width: `${Math.min(100, hauseTargetPct)}%` }}
+                />
+              </div>
+              <div style={{ fontSize: 10.5, color: hauseTargetPct >= 100 ? 'var(--mera-success)' : 'var(--mera-text-tertiary)' }}>
+                {metrics.hauseRev >= targetInfo.perUnit
+                  ? `Tercapai (+${fmtRpCompact(metrics.hauseRev - targetInfo.perUnit)})`
+                  : `Kurang ${fmtRpCompact(targetInfo.perUnit - metrics.hauseRev)}`}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Total Omzet Gabungan */}
+        <div className="owner-kpi-card hero" style={{ marginTop: 14 }}>
           <div className="owner-kpi-head">
             <span className="owner-kpi-label">Total Omzet Gabungan</span>
             <TrendingUp size={16} />
@@ -349,23 +623,21 @@ export const OwnerOverviewView: React.FC<OwnerOverviewViewProps> = ({ onNavigate
             <span>Studio {fmtRpCompact(metrics.studioRev)}</span>
             <span>•</span>
             <span>Hause {fmtRpCompact(metrics.hauseRev)}</span>
-          </div>
-        </div>
-
-        <div className="owner-kpi-card">
-          <div className="owner-kpi-head">
-            <span className="owner-kpi-label">Total Pengeluaran</span>
-            <TrendingDown size={16} style={{ color: 'var(--mera-error)' }} />
-          </div>
-          <div className="owner-kpi-value">{fmtRp(metrics.totalExp)}</div>
-          <div className="owner-kpi-sub">
-            <span>Studio {fmtRpCompact(metrics.studioExp)}</span>
             <span>•</span>
-            <span>Hause {fmtRpCompact(metrics.hauseExp)}</span>
+            <span>{metrics.totalCount} trx</span>
           </div>
         </div>
 
-        <div className="owner-kpi-card">
+        {/* Estimasi Net Profit */}
+        <div
+          className="owner-unit-box"
+          style={{
+            marginTop: 10,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+          }}
+        >
           <div className="owner-kpi-head">
             <span className="owner-kpi-label">Estimasi Net Profit</span>
             <Wallet size={16} style={{ color: 'var(--mera-success)' }} />
@@ -379,159 +651,317 @@ export const OwnerOverviewView: React.FC<OwnerOverviewViewProps> = ({ onNavigate
           <div className="owner-kpi-sub">
             <span>Gross {fmtRpCompact(metrics.netOperating)}</span>
             <span>•</span>
+            <span>Total Exp {fmtRpCompact(metrics.totalExp)}</span>
+            <span>•</span>
             <span>Est. Gaji {fmtRpCompact(metrics.totalPayroll)}</span>
           </div>
         </div>
 
-        <div className="owner-kpi-card">
+        {/* Payment Methods Summary */}
+        <div
+          style={{
+            marginTop: 12,
+            paddingTop: 10,
+            borderTop: '1px solid var(--mera-border)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            flexWrap: 'wrap',
+            fontSize: 12,
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--mera-text-secondary)' }}>
+            <Banknote size={14} /> Total Cash: <strong style={{ color: 'var(--mera-text-primary)' }}>{fmtRp(metrics.totalCash)}</strong>
+          </span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--mera-text-secondary)' }}>
+            <QrCode size={14} /> Total QRIS/Transfer: <strong style={{ color: 'var(--mera-text-primary)' }}>{fmtRp(metrics.totalNonCash)}</strong>
+          </span>
+        </div>
+      </div>
+
+      {/* Total Pengeluaran: Studio (Kiri) & Méra Hause (Kanan) */}
+      <div className="owner-grid-2">
+        <div
+          className={`owner-kpi-card owner-exp-selectable${expenseTab === 'studio' ? ' is-selected' : ''}`}
+          onClick={() => {
+            setExpenseTab('studio')
+            setExpensesExpanded(true)
+          }}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              setExpenseTab('studio')
+              setExpensesExpanded(true)
+            }
+          }}
+        >
           <div className="owner-kpi-head">
-            <span className="owner-kpi-label">Transaksi & Member</span>
-            <Banknote size={16} style={{ color: 'var(--mera-gold)' }} />
+            <span className="owner-kpi-label">Total Pengeluaran Studio</span>
+            <TrendingDown size={16} style={{ color: 'var(--mera-error)' }} />
           </div>
-          <div className="owner-kpi-value">{metrics.totalCount} trx</div>
+          <div className="owner-kpi-value">{fmtRp(metrics.studioExp)}</div>
           <div className="owner-kpi-sub">
-            <span>{todayBookings.length} booking hari ini</span>
+            <span>Omzet {fmtRpCompact(metrics.studioRev)}</span>
             <span>•</span>
-            <span>{activeMembersCount} member aktif</span>
+            <span>Net {fmtRpCompact(metrics.studioRev - metrics.studioExp)}</span>
+          </div>
+        </div>
+
+        <div
+          className={`owner-kpi-card owner-exp-selectable${expenseTab === 'hause' ? ' is-selected' : ''}`}
+          onClick={() => {
+            setExpenseTab('hause')
+            setExpensesExpanded(true)
+          }}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              setExpenseTab('hause')
+              setExpensesExpanded(true)
+            }
+          }}
+        >
+          <div className="owner-kpi-head">
+            <span className="owner-kpi-label">Total Pengeluaran Méra Hause</span>
+            <TrendingDown size={16} style={{ color: 'var(--mera-error)' }} />
+          </div>
+          <div className="owner-kpi-value">{fmtRp(metrics.hauseExp)}</div>
+          <div className="owner-kpi-sub">
+            <span>Omzet {fmtRpCompact(metrics.hauseRev)}</span>
+            <span>•</span>
+            <span>Net {fmtRpCompact(metrics.hauseRev - metrics.hauseExp)}</span>
           </div>
         </div>
       </div>
 
-      {/* Unit Comparison + Daily Trend */}
-      <div className="owner-grid-2">
-        {/* Studio vs Hause Split Card */}
-        <div className="owner-card">
-          <div className="owner-section-head">
-            <div className="owner-section-title">Kontribusi Unit Bisnis</div>
-            <span style={{ fontSize: 12, color: 'var(--mera-text-secondary)' }}>
-              {metrics.studioPct}% Studio · {metrics.hausePct}% Hause
-            </span>
-          </div>
-
-          <div className="owner-split-bar">
-            <div className="owner-split-studio" style={{ width: `${metrics.studioPct}%` }} />
-            <div className="owner-split-hause" style={{ width: `${metrics.hausePct}%` }} />
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <div
-              style={{
-                padding: 12,
-                borderRadius: 12,
-                background: 'var(--mera-surface-raised)',
-                border: '1px solid var(--mera-border)',
+      {/* Input Pengeluaran Studio & Méra Hause */}
+      <div className="owner-card" style={{ marginBottom: 18 }}>
+        <div className="owner-expense-header">
+          <div className="owner-segmented owner-expense-tabs">
+            <button
+              type="button"
+              className={`owner-seg-btn ${expenseTab === 'studio' ? 'active' : ''}`}
+              onClick={() => {
+                setExpenseTab('studio')
+                setExpensesExpanded(true)
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                <span className="owner-pill studio">
-                  <Camera size={11} /> Studio
-                </span>
-                <span style={{ fontSize: 11.5, color: 'var(--mera-text-secondary)' }}>
-                  {metrics.studioCount} sesi
-                </span>
-              </div>
-              <div style={{ fontSize: 17, fontWeight: 700, marginBottom: 4 }}>{fmtRp(metrics.studioRev)}</div>
-              <div style={{ fontSize: 11.5, color: 'var(--mera-text-secondary)' }}>
-                Exp: {fmtRpCompact(metrics.studioExp)} · Net: {fmtRpCompact(metrics.studioRev - metrics.studioExp)}
-              </div>
-              <div style={{ fontSize: 11, color: 'var(--mera-text-tertiary)', marginTop: 4 }}>
-                Cash {fmtRpCompact(metrics.studioCash)} · QRIS {fmtRpCompact(metrics.studioNonCash)}
-              </div>
-            </div>
-
-            <div
-              style={{
-                padding: 12,
-                borderRadius: 12,
-                background: 'var(--mera-surface-raised)',
-                border: '1px solid var(--mera-border)',
+              <Camera size={14} /> Studio Expenses
+            </button>
+            <button
+              type="button"
+              className={`owner-seg-btn ${expenseTab === 'hause' ? 'active' : ''}`}
+              onClick={() => {
+                setExpenseTab('hause')
+                setExpensesExpanded(true)
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                <span className="owner-pill hause">
-                  <Coffee size={11} /> Méra Hause
-                </span>
-                <span style={{ fontSize: 11.5, color: 'var(--mera-text-secondary)' }}>
-                  {metrics.hauseCount} order
-                </span>
-              </div>
-              <div style={{ fontSize: 17, fontWeight: 700, marginBottom: 4 }}>{fmtRp(metrics.hauseRev)}</div>
-              <div style={{ fontSize: 11.5, color: 'var(--mera-text-secondary)' }}>
-                Exp: {fmtRpCompact(metrics.hauseExp)} · Net: {fmtRpCompact(metrics.hauseRev - metrics.hauseExp)}
-              </div>
-              <div style={{ fontSize: 11, color: 'var(--mera-text-tertiary)', marginTop: 4 }}>
-                Cash {fmtRpCompact(metrics.hauseCash)} · QRIS {fmtRpCompact(metrics.hauseNonCash)}
-              </div>
-            </div>
+              <Coffee size={14} /> Hause Expenses
+            </button>
           </div>
 
-          {/* Payment Methods Summary */}
-          <div
-            style={{
-              marginTop: 12,
-              paddingTop: 12,
-              borderTop: '1px solid var(--mera-border)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 10,
-              flexWrap: 'wrap',
-              fontSize: 12,
-            }}
+          <button
+            type="button"
+            className="owner-icon-btn"
+            onClick={() => setExpensesExpanded((prev) => !prev)}
+            title={expensesExpanded ? 'Tutup form expenses' : 'Buka form expenses'}
           >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--mera-text-secondary)' }}>
-              <Banknote size={14} /> Total Cash: <strong style={{ color: 'var(--mera-text-primary)' }}>{fmtRp(metrics.totalCash)}</strong>
-            </span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--mera-text-secondary)' }}>
-              <QrCode size={14} /> Total QRIS/Transfer: <strong style={{ color: 'var(--mera-text-primary)' }}>{fmtRp(metrics.totalNonCash)}</strong>
-            </span>
-          </div>
+            {expensesExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            <span>{expensesExpanded ? 'Tutup' : 'Input'}</span>
+          </button>
         </div>
 
-        {/* Daily Revenue Trend Chart */}
+        {expensesExpanded && (
+          <div className="hause-root owner-embedded-expenses">
+            {expenseTab === 'studio' ? (
+              <OwnerStudioExpensesView />
+            ) : (
+              <CafeExpensesView staffName="Owner" role="owner" />
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Grid: Konfirmasi Owner (ACC Void & Approval) + Kru Hari Ini */}
+      <div className="owner-grid-2">
+        {/* ACC Transaksi Void & Konfirmasi Owner */}
         <div className="owner-card">
           <div className="owner-section-head">
             <div className="owner-section-title">
-              <Calendar size={15} /> Tren Omzet Harian
+              <ShieldAlert size={15} style={{ color: totalPendingApprovals > 0 ? 'var(--mera-warning)' : 'var(--mera-success)' }} />
+              Konfirmasi Owner
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 11.5 }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                <span style={{ width: 8, height: 8, borderRadius: 2, background: '#9E2E3B' }} /> Studio
-              </span>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                <span style={{ width: 8, height: 8, borderRadius: 2, background: '#D9A043' }} /> Hause
-              </span>
-            </div>
+            {totalPendingApprovals > 0 ? (
+              <span className="owner-pill danger">{totalPendingApprovals} menunggu</span>
+            ) : (
+              <span className="owner-pill success">Semua ACC</span>
+            )}
           </div>
 
-          <div className="owner-chart-wrap">
-            {dailySeries.items.map((d) => {
-              const total = d.studio + d.hause
-              const studioH = Math.round((d.studio / dailySeries.maxVal) * 100)
-              const hauseH = Math.round((d.hause / dailySeries.maxVal) * 100)
-              return (
-                <div
-                  key={d.date}
-                  className="owner-chart-col"
-                  title={`${fmtWibShortDate(d.date)}\nStudio: ${fmtRp(d.studio)}\nMéra Hause: ${fmtRp(d.hause)}\nTotal: ${fmtRp(total)}`}
-                >
-                  <div style={{ fontSize: 10, color: 'var(--mera-text-secondary)', fontVariantNumeric: 'tabular-nums' }}>
-                    {total > 0 ? fmtRpCompact(total).replace('Rp ', '') : '—'}
+          {toast && (
+            <div
+              style={{
+                marginBottom: 12,
+                padding: '9px 12px',
+                borderRadius: 10,
+                fontSize: 12,
+                fontWeight: 600,
+                background: toast.type === 'ok' ? 'var(--mera-success-bg)' : 'var(--mera-error-bg)',
+                color: toast.type === 'ok' ? 'var(--mera-success)' : 'var(--mera-error)',
+              }}
+            >
+              {toast.text}
+            </div>
+          )}
+
+          {totalPendingApprovals === 0 ? (
+            <div
+              style={{
+                padding: '26px 12px',
+                textAlign: 'center',
+                color: 'var(--mera-text-secondary)',
+                fontSize: 13,
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: 8,
+              }}
+            >
+              <CheckCircle2 size={26} style={{ color: 'var(--mera-success)', opacity: 0.85 }} />
+              <span>Tidak ada pengajuan void atau item yang menunggu konfirmasi Owner.</span>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {/* 1. Pengajuan Void Transaksi Méra Hause */}
+              {pendingVoidOrders.map((ord) => {
+                const req = parseVoidRequest(ord.notes)
+                const isBusy = busyKey === `void-acc-${ord.id}` || busyKey === `void-rej-${ord.id}`
+                return (
+                  <div key={ord.id} className="owner-approval-card">
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                        <span className="owner-pill danger">Void Hause</span>
+                        <span style={{ fontWeight: 700, fontSize: 13 }}>#{ord.order_number}</span>
+                      </div>
+                      <span style={{ fontWeight: 700, fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>
+                        {fmtRp(Number(ord.total_amount || 0))}
+                      </span>
+                    </div>
+
+                    <div style={{ fontSize: 12, color: 'var(--mera-text-secondary)', lineHeight: 1.45 }}>
+                      <div>
+                        Alasan: <strong style={{ color: 'var(--mera-text-primary)' }}>{req?.reason || '-'}</strong>
+                      </div>
+                      <div style={{ fontSize: 11, color: 'var(--mera-text-tertiary)', marginTop: 2 }}>
+                        Diajukan {req?.by || 'Crew'} · {req?.at || '-'} · {ord.payment_method || 'CASH'}
+                        {ord.customer_name ? ` · ${ord.customer_name}` : ''}
+                      </div>
+                    </div>
+
+                    <div className="owner-approval-actions">
+                      <button
+                        type="button"
+                        className="owner-btn-approve"
+                        disabled={isBusy}
+                        onClick={() => void handleApproveVoid(ord)}
+                      >
+                        <Check size={13} />
+                        <span>{busyKey === `void-acc-${ord.id}` ? 'Memproses...' : 'ACC Void'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="owner-btn-reject"
+                        disabled={isBusy}
+                        onClick={() => void handleRejectVoid(ord)}
+                      >
+                        <X size={13} />
+                        <span>Tolak</span>
+                      </button>
+                    </div>
                   </div>
-                  <div className="owner-chart-bar-stack">
-                    {hauseH > 0 && <div className="owner-chart-seg-hause" style={{ height: `${hauseH}%` }} />}
-                    {studioH > 0 && <div className="owner-chart-seg-studio" style={{ height: `${studioH}%` }} />}
+                )
+              })}
+
+              {/* 2. Klaim Stamp Struk Member (MPC) */}
+              {pendingStampClaims.map((claim) => {
+                const m = claim.mera_members
+                const isBusy = busyKey === `stamp-acc-${claim.id}` || busyKey === `stamp-rej-${claim.id}`
+                const stamps = claim.calculated_stamps === 2 ? 2 : 1
+                return (
+                  <div key={claim.id} className="owner-approval-card">
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                        <span className="owner-pill hause">Stamp MPC</span>
+                        <span style={{ fontWeight: 700, fontSize: 13 }}>{m?.full_name || 'Member'}</span>
+                      </div>
+                      <span className="owner-pill studio">+{stamps} Stamp</span>
+                    </div>
+
+                    <div style={{ fontSize: 12, color: 'var(--mera-text-secondary)' }}>
+                      Struk {claim.receipt_number || '-'} · {fmtRp(Number(claim.detected_total || 0))} · {claim.receipt_date}
+                    </div>
+
+                    <div className="owner-approval-actions">
+                      <button
+                        type="button"
+                        className="owner-btn-approve"
+                        disabled={isBusy}
+                        onClick={() => void handleApproveStampClaim(claim)}
+                      >
+                        <Check size={13} />
+                        <span>{busyKey === `stamp-acc-${claim.id}` ? 'Memproses...' : 'ACC Stamp'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="owner-btn-reject"
+                        disabled={isBusy}
+                        onClick={() => void handleRejectStampClaim(claim)}
+                      >
+                        <X size={13} />
+                        <span>Tolak</span>
+                      </button>
+                    </div>
                   </div>
-                  <div className="owner-chart-label">{d.date.slice(8, 10)}/{d.date.slice(5, 7)}</div>
+                )
+              })}
+
+              {/* 3. Member Baru Menunggu Aktivasi */}
+              {pendingMembers.map((member) => (
+                <div key={member.id} className="owner-approval-card">
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                      <span className="owner-pill studio">Aktivasi MPC</span>
+                      <span style={{ fontWeight: 700, fontSize: 13 }}>{member.full_name}</span>
+                    </div>
+                    <span style={{ fontSize: 11.5, color: 'var(--mera-text-secondary)' }}>
+                      {member.member_code}
+                    </span>
+                  </div>
+
+                  <div style={{ fontSize: 12, color: 'var(--mera-text-secondary)' }}>
+                    Menunggu konfirmasi pembayaran &amp; aktivasi kartu member
+                    {member.instagram_handle ? ` · @${member.instagram_handle.replace(/^@/, '')}` : ''}
+                  </div>
+
+                  <div className="owner-approval-actions">
+                    <button
+                      type="button"
+                      className="owner-icon-btn"
+                      onClick={() => onNavigate('members')}
+                    >
+                      <span>Konfirmasi di Members</span>
+                      <ArrowRight size={13} />
+                    </button>
+                  </div>
                 </div>
-              )
-            })}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
-      </div>
 
-      {/* Live Pulse: Crew Today + Recent Combined Transactions */}
-      <div className="owner-grid-2">
         {/* Crew Today */}
         <div className="owner-card">
           <div className="owner-section-head">
@@ -567,8 +997,19 @@ export const OwnerOverviewView: React.FC<OwnerOverviewViewProps> = ({ onNavigate
                         </span>
                       </div>
                       <div style={{ fontSize: 11.5, color: 'var(--mera-text-secondary)', marginTop: 2 }}>
-                        {a.shift_type} · In {fmtWibTime(a.clock_in)}
-                        {a.clock_out ? ` · Out ${fmtWibTime(a.clock_out)}` : ''}
+                        {a.shift_type} · In{' '}
+                        {new Date(a.clock_in).toLocaleTimeString('id-ID', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          timeZone: 'Asia/Jakarta',
+                        })}
+                        {a.clock_out
+                          ? ` · Out ${new Date(a.clock_out).toLocaleTimeString('id-ID', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                              timeZone: 'Asia/Jakarta',
+                            })}`
+                          : ''}
                       </div>
                     </div>
                     <span className={`owner-pill ${a.status === 'ACTIVE' ? 'success' : ''}`}>
@@ -616,52 +1057,6 @@ export const OwnerOverviewView: React.FC<OwnerOverviewViewProps> = ({ onNavigate
               <Award size={13} /> Member
             </button>
           </div>
-        </div>
-
-        {/* Recent Combined Transactions */}
-        <div className="owner-card">
-          <div className="owner-section-head">
-            <div className="owner-section-title">
-              <Clock3 size={15} /> Transaksi Terbaru
-            </div>
-            <button
-              type="button"
-              className="owner-icon-btn"
-              onClick={() => onNavigate('finance', 'studio')}
-            >
-              <span>Detail Finance</span>
-              <ArrowRight size={13} />
-            </button>
-          </div>
-
-          {recentFeed.length === 0 ? (
-            <div style={{ padding: '20px 0', textAlign: 'center', color: 'var(--mera-text-secondary)', fontSize: 13 }}>
-              Belum ada transaksi pada periode ini.
-            </div>
-          ) : (
-            <div>
-              {recentFeed.map((item) => (
-                <div key={item.id} className="owner-feed-item">
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 600 }}>
-                      <span className={`owner-pill ${item.unit}`}>
-                        {item.unit === 'studio' ? 'Studio' : 'Hause'}
-                      </span>
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {item.title}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: 11.5, color: 'var(--mera-text-secondary)', marginTop: 2 }}>
-                      {item.subtitle} · {item.method} · {fmtWibTime(item.createdAt)}
-                    </div>
-                  </div>
-                  <div style={{ fontWeight: 700, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-                    {fmtRp(item.amount)}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
       </div>
     </div>

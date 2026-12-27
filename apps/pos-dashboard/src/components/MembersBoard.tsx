@@ -83,6 +83,7 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
     // Drawer state
     const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null)
     const [drawerTab, setDrawerTab] = useState<'claim' | 'card' | 'history'>('claim')
+    const [previewCardSide, setPreviewCardSide] = useState<'front' | 'back'>('front')
     const [memberRedemptions, setMemberRedemptions] = useState<MpcRedemption[]>([])
     const [busyAction, setBusyAction] = useState<string | null>(null)
     const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
@@ -1871,8 +1872,116 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
                         )}
 
                         {/* ── TAB 2: KARTU, AKTIVASI & DM ── */}
-                        {drawerTab === 'card' && (
+                        {drawerTab === 'card' && (() => {
+                            const designMeta = getCardDesignMeta(selectedMember.card_design)
+                            const isDark = designMeta.isDark
+                            const isVintage = designMeta.isVintage
+                            const st = getEffectiveMemberStatus(selectedMember)
+                            const isActivated = st === 'active'
+                            const frontSrc = isActivated
+                                ? designMeta.templatePath
+                                : designMeta.templatePath.replace(/\.png$/, '-pending.png')
+                            const backSrc = designMeta.templatePath.replace(/\.png$/, '-back.png')
+                            const stampSrc = isDark ? '/mera-stamp-white.png' : '/mera-stamp-maroon.png'
+                            const studioSlots: Array<[number, number]> = isVintage
+                                ? [[11.08, 33.32], [24.06, 33.32], [37.02, 33.32], [49.98, 33.32], [62.94, 33.32]]
+                                : [[10.45, 30.51], [23.72, 30.51], [36.93, 30.51], [50.2, 30.51], [63.41, 30.51]]
+                            const cafeSlots: Array<[number, number]> = isVintage
+                                ? [[37.02, 63.3], [50.01, 63.3], [62.97, 63.3], [75.92, 63.3], [88.88, 63.3], [37.02, 83.87], [50.01, 83.87], [62.97, 83.87], [75.92, 83.87], [88.88, 83.87]]
+                                : [[34.52, 63.9], [47.79, 63.9], [61.0, 63.9], [74.27, 63.9], [87.48, 63.9], [34.52, 84.73], [47.79, 84.73], [61.0, 84.73], [74.27, 84.73], [87.48, 84.73]]
+                            const rots = [-8, 5, -4, 7, -6, 4, -7, 6, -5, 8]
+                            const stampW = isVintage ? '11.0%' : '13.2%'
+                            const studioCount = Math.min(5, Math.max(0, Number(selectedMember.studio_stamps || 0)))
+                            const cafeCount = Math.min(10, Math.max(0, Number(selectedMember.hause_stamps || 0)))
+
+                            return (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                                {/* Live Digital Card Preview (Front / Back with Dynamic Stamps) */}
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                        <span style={{ fontSize: 11, fontWeight: 800, color: TEXT_MUTED, letterSpacing: '0.07em' }}>
+                                            PREVIEW KARTU DIGITAL ({previewCardSide === 'front' ? 'DEPAN' : 'BELAKANG · STAMP'})
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => setPreviewCardSide(s => (s === 'front' ? 'back' : 'front'))}
+                                            style={{
+                                                border: `1px solid ${BORDER}`,
+                                                background: SURFACE_ALT,
+                                                color: TEXT,
+                                                borderRadius: 999,
+                                                padding: '4px 10px',
+                                                fontSize: 11,
+                                                fontWeight: 700,
+                                                cursor: 'pointer',
+                                            }}
+                                        >
+                                            ↻ {previewCardSide === 'front' ? `Lihat Stamp (${studioCount}/5 · ${cafeCount}/10)` : 'Lihat Depan'}
+                                        </button>
+                                    </div>
+
+                                    <div
+                                        onClick={() => setPreviewCardSide(s => (s === 'front' ? 'back' : 'front'))}
+                                        style={{
+                                            position: 'relative',
+                                            width: '100%',
+                                            aspectRatio: '1011 / 639',
+                                            borderRadius: 12,
+                                            overflow: 'hidden',
+                                            border: `1px solid ${BORDER}`,
+                                            cursor: 'pointer',
+                                            background: isDark ? '#1A1818' : '#F4EFE5',
+                                        }}
+                                    >
+                                        <img
+                                            src={previewCardSide === 'front' ? frontSrc : backSrc}
+                                            alt="Preview Kartu"
+                                            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                                        />
+                                        {previewCardSide === 'front' && selectedMember.avatar_url && (
+                                            <div style={{ position: 'absolute', left: '4.5%', top: '21.0%', width: '32.8%', height: '67.4%', borderRadius: 8, overflow: 'hidden' }}>
+                                                <img src={selectedMember.avatar_url} alt={selectedMember.full_name} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                                            </div>
+                                        )}
+                                        {previewCardSide === 'back' && (
+                                            <>
+                                                {studioSlots.slice(0, studioCount).map(([cx, cy], idx) => (
+                                                    <img
+                                                        key={`pos-st-${idx}`}
+                                                        src={stampSrc}
+                                                        alt=""
+                                                        style={{
+                                                            position: 'absolute',
+                                                            left: `${cx}%`,
+                                                            top: `${cy}%`,
+                                                            width: stampW,
+                                                            height: 'auto',
+                                                            transform: `translate(-50%, -50%) rotate(${rots[idx % rots.length]}deg)`,
+                                                            pointerEvents: 'none',
+                                                        }}
+                                                    />
+                                                ))}
+                                                {cafeSlots.slice(0, cafeCount).map(([cx, cy], idx) => (
+                                                    <img
+                                                        key={`pos-cf-${idx}`}
+                                                        src={stampSrc}
+                                                        alt=""
+                                                        style={{
+                                                            position: 'absolute',
+                                                            left: `${cx}%`,
+                                                            top: `${cy}%`,
+                                                            width: stampW,
+                                                            height: 'auto',
+                                                            transform: `translate(-50%, -50%) rotate(${rots[(idx + 3) % rots.length]}deg)`,
+                                                            pointerEvents: 'none',
+                                                        }}
+                                                    />
+                                                ))}
+                                            </>
+                                        )}
+                                    </div>
+                                </div>
+
                                 <div style={{ background: SURFACE_ALT, borderRadius: 16, padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
                                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
                                         <span style={{ color: TEXT_MUTED }}>Status</span>
@@ -2099,7 +2208,8 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
                                     </button>
                                 </div>
                             </div>
-                        )}
+                            )
+                        })()}
 
                         {/* ── TAB 3: RIWAYAT ── */}
                         {drawerTab === 'history' && (

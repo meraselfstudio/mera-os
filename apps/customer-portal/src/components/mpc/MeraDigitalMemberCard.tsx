@@ -18,7 +18,49 @@ interface MeraDigitalMemberCardProps {
     designOverride?: MpcCardDesign
     pendingBadgeLabel?: string
     hideStatusBanner?: boolean
+    disableFlip?: boolean
 }
+
+// Exact slot center coordinates (% of card width/height) extracted from Member Card Design Selection.pdf
+const MINIMALIST_STUDIO_SLOTS: Array<[number, number]> = [
+    [10.45, 30.51],
+    [23.72, 30.51],
+    [36.93, 30.51],
+    [50.2, 30.51],
+    [63.41, 30.51],
+]
+const MINIMALIST_CAFE_SLOTS: Array<[number, number]> = [
+    [34.52, 63.9],
+    [47.79, 63.9],
+    [61.0, 63.9],
+    [74.27, 63.9],
+    [87.48, 63.9],
+    [34.52, 84.73],
+    [47.79, 84.73],
+    [61.0, 84.73],
+    [74.27, 84.73],
+    [87.48, 84.73],
+]
+const VINTAGE_STUDIO_SLOTS: Array<[number, number]> = [
+    [11.08, 33.32],
+    [24.06, 33.32],
+    [37.02, 33.32],
+    [49.98, 33.32],
+    [62.94, 33.32],
+]
+const VINTAGE_CAFE_SLOTS: Array<[number, number]> = [
+    [37.02, 63.3],
+    [50.01, 63.3],
+    [62.97, 63.3],
+    [75.92, 63.3],
+    [88.88, 63.3],
+    [37.02, 83.87],
+    [50.01, 83.87],
+    [62.97, 83.87],
+    [75.92, 83.87],
+    [88.88, 83.87],
+]
+const STAMP_ROTATIONS = [-8, 5, -4, 7, -6, 4, -7, 6, -5, 8]
 
 function formatLiveWibClock(now: Date): { time: string; date: string } {
     const time = new Intl.DateTimeFormat('en-GB', {
@@ -53,10 +95,12 @@ export default function MeraDigitalMemberCard({
     designOverride,
     pendingBadgeLabel,
     hideStatusBanner = false,
+    disableFlip = false,
 }: MeraDigitalMemberCardProps) {
     const { tr } = useLanguage()
     const resolvedPendingLabel = pendingBadgeLabel ?? tr('BELUM AKTIF — TUNJUKKAN QR DI KASIR HAUSE / STUDIO UNTUK AKTIVASI', 'NOT ACTIVE YET — SHOW QR AT HAUSE / STUDIO CASHIER TO ACTIVATE')
     const [now, setNow] = useState<Date | null>(null)
+    const [showBack, setShowBack] = useState(false)
 
     useEffect(() => {
         setNow(new Date())
@@ -76,6 +120,13 @@ export default function MeraDigitalMemberCard({
     const templateSrc = isCrewActivated
         ? designMeta.templatePath
         : designMeta.templatePath.replace(/\.png$/, '-pending.png')
+    const backTemplateSrc = designMeta.templatePath.replace(/\.png$/, '-back.png')
+    const stampImgSrc = isDark ? '/mera-stamp-white.png' : '/mera-stamp-maroon.png'
+    const studioSlots = isVintage ? VINTAGE_STUDIO_SLOTS : MINIMALIST_STUDIO_SLOTS
+    const cafeSlots = isVintage ? VINTAGE_CAFE_SLOTS : MINIMALIST_CAFE_SLOTS
+    const studioStampCount = Math.min(studioSlots.length, Math.max(0, Number(member.studio_stamps || 0)))
+    const cafeStampCount = Math.min(cafeSlots.length, Math.max(0, Number(member.hause_stamps || 0)))
+    const stampWidthPct = isVintage ? '11.0%' : '13.2%'
     const daysLeft = getDaysRemaining(member.valid_until)
     const cardUrl = `https://meraselfstudio.com/member/card/${member.member_code}`
     const clock = now ? formatLiveWibClock(now) : { time: '--:--:--', date: 'Loading...' }
@@ -170,6 +221,8 @@ export default function MeraDigitalMemberCard({
             )}
 
             <div
+                onClick={!disableFlip ? () => setShowBack((v) => !v) : undefined}
+                title={!disableFlip ? (showBack ? tr('Klik untuk lihat sisi depan', 'Tap to view front') : tr('Klik untuk balik & lihat stamp', 'Tap to flip & view stamps')) : undefined}
                 style={{
                     position: 'relative',
                     width: '100%',
@@ -179,11 +232,69 @@ export default function MeraDigitalMemberCard({
                     overflow: 'hidden',
                     boxShadow: '0 18px 42px rgba(0, 0, 0, 0.18)',
                     border: '1px solid rgba(0, 0, 0, 0.12)',
-                    filter: isPending ? 'saturate(0.75) opacity(0.95)' : 'none',
+                    filter: isPending && !showBack ? 'saturate(0.75) opacity(0.95)' : 'none',
                     userSelect: 'none',
+                    cursor: disableFlip ? 'default' : 'pointer',
                     background: isDark ? '#1A1818' : isVintage ? '#F4EFE5' : '#F0EFEA',
                 }}
             >
+                {showBack ? (
+                    <>
+                        {/* Back-Side Stamp Collection Artwork */}
+                        <img
+                            src={backTemplateSrc}
+                            alt={`Méra Member Card Back — ${designMeta.shortLabel}`}
+                            style={{
+                                position: 'absolute',
+                                inset: 0,
+                                width: '100%',
+                                height: '100%',
+                                objectFit: 'cover',
+                                display: 'block',
+                                pointerEvents: 'none',
+                            }}
+                        />
+
+                        {/* Dynamic Digital Studio Stamps */}
+                        {studioSlots.slice(0, studioStampCount).map(([cx, cy], idx) => (
+                            <img
+                                key={`st-${idx}`}
+                                src={stampImgSrc}
+                                alt={`Studio Stamp ${idx + 1}`}
+                                style={{
+                                    position: 'absolute',
+                                    left: `${cx}%`,
+                                    top: `${cy}%`,
+                                    width: stampWidthPct,
+                                    height: 'auto',
+                                    transform: `translate(-50%, -50%) rotate(${STAMP_ROTATIONS[idx % STAMP_ROTATIONS.length]}deg)`,
+                                    pointerEvents: 'none',
+                                    opacity: 0.94,
+                                }}
+                            />
+                        ))}
+
+                        {/* Dynamic Digital Café / Méra Hause Stamps */}
+                        {cafeSlots.slice(0, cafeStampCount).map(([cx, cy], idx) => (
+                            <img
+                                key={`cf-${idx}`}
+                                src={stampImgSrc}
+                                alt={`Café Stamp ${idx + 1}`}
+                                style={{
+                                    position: 'absolute',
+                                    left: `${cx}%`,
+                                    top: `${cy}%`,
+                                    width: stampWidthPct,
+                                    height: 'auto',
+                                    transform: `translate(-50%, -50%) rotate(${STAMP_ROTATIONS[(idx + 3) % STAMP_ROTATIONS.length]}deg)`,
+                                    pointerEvents: 'none',
+                                    opacity: 0.94,
+                                }}
+                            />
+                        ))}
+                    </>
+                ) : (
+                <>
                 {/* Exact Card Template Artwork (1011 × 639) — shows APPROVED stamp only after crew activation */}
                 <img
                     src={templateSrc}
@@ -426,7 +537,42 @@ export default function MeraDigitalMemberCard({
                         </div>
                     </>
                 )}
+                </>
+                )}
             </div>
+
+            {!disableFlip && (
+                <div style={{ display: 'flex', justifyContent: 'center' }}>
+                    <button
+                        type="button"
+                        onClick={() => setShowBack((v) => !v)}
+                        style={{
+                            border: '1px solid rgba(98, 33, 40, 0.18)',
+                            background: 'rgba(255, 255, 255, 0.88)',
+                            color: '#622128',
+                            borderRadius: 999,
+                            padding: '5px 14px',
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            boxShadow: '0 2px 8px rgba(44, 24, 16, 0.06)',
+                        }}
+                    >
+                        <span>↻</span>
+                        <span>
+                            {showBack
+                                ? tr('Lihat Sisi Depan Kartu', 'View Card Front')
+                                : tr(
+                                      `Balik Kartu · Stamp (${studioStampCount}/5 Studio · ${cafeStampCount}/10 Café)`,
+                                      `Flip Card · Stamps (${studioStampCount}/5 Studio · ${cafeStampCount}/10 Café)`
+                                  )}
+                        </span>
+                    </button>
+                </div>
+            )}
 
             {statusBar}
         </div>

@@ -59,9 +59,7 @@ export async function downloadPayslipPng(
   const omsetBonusRows = isIntern
     ? []
     : sortedAtt.filter((a) => !isFeeEntry(a) && Number(a.bonus_amount || 0) > 0)
-  const feeRows = isIntern
-    ? []
-    : sortedAtt.filter((a) => isFeeEntry(a) && Number(a.bonus_amount || 0) > 0)
+  const feeRows = sortedAtt.filter((a) => isFeeEntry(a) && Number(a.bonus_amount || 0) > 0)
 
   const totalOmsetBonus = omsetBonusRows.reduce((s, a) => s + Number(a.bonus_amount || 0), 0)
 

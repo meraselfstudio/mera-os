@@ -108,6 +108,10 @@ export default function CardPrint4RModal({
     const inkColor = isDark ? '#FAF8F5' : isVintage ? '#272320' : '#111111'
     const qrFgColor = isDark ? '#FAF8F5' : isVintage ? '#1B1917' : '#111111'
     const st = getEffectiveMemberStatus(member)
+    const isCrewActivated = st === 'active'
+    const templateSrc = isCrewActivated
+        ? designMeta.templatePath
+        : designMeta.templatePath.replace(/\.png$/, '-pending.png')
     const dobFormatted = formatDobSlash(member.birth_date)
     const validFormatted =
         member.valid_until && st !== 'pending_payment' ? formatMpcDateSlash(member.valid_until) : 'PENDING'
@@ -249,8 +253,8 @@ export default function CardPrint4RModal({
         ctx.fillStyle = '#FFFFFF'
         ctx.fillRect(0, 0, SHEET_W, SHEET_H)
 
-        // Load template PNG
-        const templateImg = await loadImage(designMeta.templatePath)
+        // Load template PNG (shows APPROVED stamp only when member is activated)
+        const templateImg = await loadImage(templateSrc)
 
         // Load QR SVG as Image
         const svgEl = qrRef.current?.querySelector('svg')
@@ -319,22 +323,23 @@ export default function CardPrint4RModal({
                 ctx.restore()
             }
 
-            // 3. Dynamic Text & QR Code
+            // 3. Dynamic Text & QR Code (aligned with MeraDigitalMemberCard)
             if (isVintage) {
                 ctx.fillStyle = inkColor
                 ctx.textAlign = 'left'
                 ctx.textBaseline = 'top'
 
                 ctx.font = `700 ${Math.round(CARD_W * 0.029)}px "Space Mono", ui-monospace, monospace`
-                ctx.fillText(member.full_name.toUpperCase(), CARD_W * 0.448, CARD_H * 0.280, CARD_W * 0.49)
+                ctx.fillText(member.full_name.toUpperCase(), CARD_W * 0.4515, CARD_H * 0.273, CARD_W * 0.49)
 
                 ctx.font = `700 ${Math.round(CARD_W * 0.028)}px "Space Mono", ui-monospace, monospace`
-                ctx.fillText(`@${member.instagram_handle.toUpperCase()}`, CARD_W * 0.448, CARD_H * 0.378, CARD_W * 0.49)
-                ctx.fillText(dobFormatted, CARD_W * 0.448, CARD_H * 0.476, CARD_W * 0.36)
+                ctx.fillText(`@${member.instagram_handle.toUpperCase()}`, CARD_W * 0.4515, CARD_H * 0.3715, CARD_W * 0.49)
+                ctx.fillText(dobFormatted, CARD_W * 0.4515, CARD_H * 0.470, CARD_W * 0.36)
 
-                ctx.font = `700 ${Math.round(CARD_W * 0.024)}px "Space Mono", ui-monospace, monospace`
+                ctx.textBaseline = 'middle'
+                ctx.font = `700 ${Math.round(CARD_W * 0.0215)}px "Space Mono", ui-monospace, monospace`
                 ctx.fillStyle = st === 'pending_payment' ? '#F59E0B' : inkColor
-                ctx.fillText(validFormatted, CARD_W * 0.195, CARD_H * 0.924, CARD_W * 0.28)
+                ctx.fillText(validFormatted, CARD_W * 0.198, CARD_H * 0.935, CARD_W * 0.28)
 
                 if (qrImg) {
                     const qrSize = CARD_W * 0.106
@@ -343,16 +348,16 @@ export default function CardPrint4RModal({
             } else {
                 ctx.fillStyle = inkColor
                 ctx.textAlign = 'left'
-                ctx.textBaseline = 'top'
-                ctx.font = `700 ${Math.round(CARD_W * 0.0275)}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`
+                ctx.textBaseline = 'middle'
+                ctx.font = `700 ${Math.round(CARD_W * 0.024)}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`
 
-                ctx.fillText(member.full_name, CARD_W * 0.488, CARD_H * 0.224, CARD_W * 0.46)
-                ctx.fillText(`@${member.instagram_handle}`, CARD_W * 0.530, CARD_H * 0.288, CARD_W * 0.42)
-                ctx.fillText(dobFormatted, CARD_W * 0.550, CARD_H * 0.352, CARD_W * 0.40)
+                ctx.fillText(member.full_name, CARD_W * 0.485, CARD_H * 0.2385, CARD_W * 0.46)
+                ctx.fillText(`@${member.instagram_handle}`, CARD_W * 0.528, CARD_H * 0.3045, CARD_W * 0.42)
+                ctx.fillText(dobFormatted, CARD_W * 0.548, CARD_H * 0.3665, CARD_W * 0.40)
 
                 ctx.font = `700 ${Math.round(CARD_W * 0.0225)}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`
                 ctx.fillStyle = st === 'pending_payment' ? '#F59E0B' : inkColor
-                ctx.fillText(validFormatted, CARD_W * 0.515, CARD_H * 0.551, CARD_W * 0.24)
+                ctx.fillText(validFormatted, CARD_W * 0.525, CARD_H * 0.562, CARD_W * 0.24)
 
                 if (qrImg) {
                     const qrSize = CARD_W * 0.112
@@ -510,7 +515,7 @@ export default function CardPrint4RModal({
             }}
         >
             <img
-                src={designMeta.templatePath}
+                src={templateSrc}
                 alt="Template"
                 style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none' }}
             />
@@ -566,16 +571,16 @@ export default function CardPrint4RModal({
 
             {isVintage ? (
                 <>
-                    <div style={{ position: 'absolute', left: '44.8%', top: '28.0%', width: '49%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '2.9cqw', fontWeight: 700, color: inkColor, textTransform: 'uppercase', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', pointerEvents: 'none' }}>
+                    <div style={{ position: 'absolute', left: '45.15%', top: '27.3%', width: '49%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '2.9cqw', fontWeight: 700, color: inkColor, textTransform: 'uppercase', lineHeight: 1.05, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', pointerEvents: 'none' }}>
                         {member.full_name}
                     </div>
-                    <div style={{ position: 'absolute', left: '44.8%', top: '37.8%', width: '49%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '2.8cqw', fontWeight: 700, color: inkColor, textTransform: 'uppercase', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', pointerEvents: 'none' }}>
+                    <div style={{ position: 'absolute', left: '45.15%', top: '37.15%', width: '49%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '2.8cqw', fontWeight: 700, color: inkColor, textTransform: 'uppercase', lineHeight: 1.05, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', pointerEvents: 'none' }}>
                         @{member.instagram_handle}
                     </div>
-                    <div style={{ position: 'absolute', left: '44.8%', top: '47.6%', width: '36%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '2.8cqw', fontWeight: 700, color: inkColor, lineHeight: 1.15, whiteSpace: 'nowrap', pointerEvents: 'none' }}>
+                    <div style={{ position: 'absolute', left: '45.15%', top: '47.0%', width: '36%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '2.8cqw', fontWeight: 700, color: inkColor, lineHeight: 1.05, whiteSpace: 'nowrap', pointerEvents: 'none' }}>
                         {dobFormatted}
                     </div>
-                    <div style={{ position: 'absolute', left: '19.5%', top: '92.4%', width: '28%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '2.4cqw', fontWeight: 700, color: st === 'pending_payment' ? '#F59E0B' : inkColor, lineHeight: 1.15, whiteSpace: 'nowrap', pointerEvents: 'none' }}>
+                    <div style={{ position: 'absolute', left: '19.8%', top: '93.5%', transform: 'translateY(-50%)', width: '28%', fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '2.15cqw', fontWeight: 700, color: st === 'pending_payment' ? '#F59E0B' : inkColor, lineHeight: 1, whiteSpace: 'nowrap', pointerEvents: 'none' }}>
                         {validFormatted}
                     </div>
                     <div style={{ position: 'absolute', left: '82.6%', top: '72.2%', width: '10.6%', aspectRatio: '1 / 1', pointerEvents: 'none' }}>
@@ -584,16 +589,16 @@ export default function CardPrint4RModal({
                 </>
             ) : (
                 <>
-                    <div style={{ position: 'absolute', left: '48.8%', top: '22.4%', width: '46%', fontSize: '2.75cqw', fontWeight: 700, color: inkColor, textAlign: 'left', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', pointerEvents: 'none' }}>
+                    <div style={{ position: 'absolute', left: '48.5%', top: '23.85%', transform: 'translateY(-50%)', width: '46%', fontSize: '2.4cqw', fontWeight: 700, color: inkColor, textAlign: 'left', lineHeight: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', pointerEvents: 'none' }}>
                         {member.full_name}
                     </div>
-                    <div style={{ position: 'absolute', left: '53.0%', top: '28.8%', width: '42%', fontSize: '2.75cqw', fontWeight: 700, color: inkColor, textAlign: 'left', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', pointerEvents: 'none' }}>
+                    <div style={{ position: 'absolute', left: '52.8%', top: '30.45%', transform: 'translateY(-50%)', width: '42%', fontSize: '2.4cqw', fontWeight: 700, color: inkColor, textAlign: 'left', lineHeight: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', pointerEvents: 'none' }}>
                         @{member.instagram_handle}
                     </div>
-                    <div style={{ position: 'absolute', left: '55.0%', top: '35.2%', width: '40%', fontSize: '2.75cqw', fontWeight: 700, color: inkColor, textAlign: 'left', lineHeight: 1.15, whiteSpace: 'nowrap', pointerEvents: 'none' }}>
+                    <div style={{ position: 'absolute', left: '54.8%', top: '36.65%', transform: 'translateY(-50%)', width: '40%', fontSize: '2.4cqw', fontWeight: 700, color: inkColor, textAlign: 'left', lineHeight: 1, whiteSpace: 'nowrap', pointerEvents: 'none' }}>
                         {dobFormatted}
                     </div>
-                    <div style={{ position: 'absolute', left: '51.5%', top: '55.1%', width: '24%', fontSize: '2.25cqw', fontWeight: 700, color: st === 'pending_payment' ? '#F59E0B' : inkColor, textAlign: 'left', lineHeight: 1.15, whiteSpace: 'nowrap', pointerEvents: 'none' }}>
+                    <div style={{ position: 'absolute', left: '52.5%', top: '56.2%', transform: 'translateY(-50%)', width: '24%', fontSize: '2.25cqw', fontWeight: 700, color: st === 'pending_payment' ? '#F59E0B' : inkColor, textAlign: 'left', lineHeight: 1, whiteSpace: 'nowrap', pointerEvents: 'none' }}>
                         {validFormatted}
                     </div>
                     <div style={{ position: 'absolute', left: '84.5%', top: '68.6%', width: '11.2%', aspectRatio: '1 / 1', pointerEvents: 'none' }}>
@@ -621,7 +626,7 @@ export default function CardPrint4RModal({
         >
             {/* Hidden vector QR used for 300 DPI canvas export */}
             <div ref={qrRef} style={{ position: 'fixed', left: -9999, top: -9999, pointerEvents: 'none' }}>
-                <QRCode value={cardUrl} size={256} bgColor="transparent" fgColor="#111111" />
+                <QRCode value={cardUrl} size={256} bgColor="transparent" fgColor={qrFgColor} />
             </div>
 
             <div

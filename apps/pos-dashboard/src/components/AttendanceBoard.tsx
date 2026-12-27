@@ -4,6 +4,7 @@ const supabase = createPOSClient()
 import { Clock, RefreshCw, CheckCircle2, Circle, AlertTriangle, Camera, XCircle, ArrowLeft, LogIn } from 'lucide-react'
 import type { Crew, Attendance } from '@mera/supabase'
 import WeeklySchedulePanel from './WeeklySchedulePanel'
+import { calcHauseFlatBonus, fetchCrewRulesFromDb, getShiftBaseRate, loadCrewRules } from './owner/crewRulesConfig'
 import {
     addDaysISO,
     generateWeeklyScheduleFromHistory,
@@ -51,13 +52,13 @@ const STUDIO_SHIFTS = [
     },
 ] as const
 
-// Méra Hause Cafe Shifts (Operasional 12.00–23.00, Base Rp 50.000, Full Time / Solo Rp 75.000)
+// Méra Hause Cafe Shifts (Operasional 12.00–23.00, Base Rp 60.000, Full Time / Solo Rp 100.000)
 const CAFE_SHIFTS = [
     {
         key: 'Cafe Shift 1',
         label: 'Shift 1 (Méra Hause)',
         desc: 'Shift 1 · 11.00–20.00',
-        rate: 50_000,
+        rate: 60_000,
         startH: 11, startM: 0,
         days: [0, 1, 2, 3, 4, 5, 6] as number[],
     },
@@ -65,7 +66,7 @@ const CAFE_SHIFTS = [
         key: 'Cafe Shift 2',
         label: 'Shift 2 (Méra Hause)',
         desc: 'Shift 2 · 15.00–23.00',
-        rate: 50_000,
+        rate: 60_000,
         startH: 15, startM: 0,
         days: [0, 1, 2, 3, 4, 5, 6] as number[],
     },
@@ -73,7 +74,7 @@ const CAFE_SHIFTS = [
         key: 'Méra Hause Full Time',
         label: 'Full Time (Méra Hause)',
         desc: 'Full Time · 11.00–23.00',
-        rate: 75_000,
+        rate: 100_000,
         startH: 11, startM: 0,
         days: [0, 1, 2, 3, 4, 5, 6] as number[],
     },
@@ -110,16 +111,18 @@ function calcLateMinutes(clockInISO: string, shift: ShiftItem): number {
 }
 
 function calcPenalty(lateMin: number, isIntern: boolean): number {
-    if (isIntern || lateMin <= GRACE_MINUTES) return 0
-    const overGrace = lateMin - GRACE_MINUTES
-    return Math.ceil(overGrace / 10) * PENALTY_PER_10MIN
+    const rules = loadCrewRules()
+    if (isIntern || lateMin <= rules.graceMinutes) return 0
+    const overGrace = lateMin - rules.graceMinutes
+    return Math.ceil(overGrace / 10) * rules.penaltyPer10Min
 }
 
 function calcDailyBonus(omset: number, crewCount: number): number {
+    const rules = loadCrewRules()
     if (crewCount === 0) return 0
-    if (omset < TARGET_DAILY_OMSET) return 0
-    const over = omset - TARGET_DAILY_OMSET
-    const total = 20_000 + Math.floor(over / 50_000) * 5_000
+    if (omset < rules.bonusTargetOmset) return 0
+    const over = omset - rules.bonusTargetOmset
+    const total = rules.bonusBaseAmount + Math.floor(over / rules.bonusStepOmset) * rules.bonusStepAmount
     return Math.floor(total / crewCount)
 }
 
@@ -378,6 +381,7 @@ export default function AttendanceBoard({
                 .gte('clock_in', historySince)
                 .order('clock_in', { ascending: false })
                 .limit(1000),
+            fetchCrewRulesFromDb(),
         ])
 
         // Deduplicate crew by lowercase name to ensure clean UI
@@ -866,7 +870,7 @@ function ClockInModal({ crew, attendance, suggestedShift = null, onClose, onDone
             crew_id: crew.id,
             clock_in: clockInISO,
             shift_type: shift.key,
-            base_rate: isIntern ? 0 : shift.rate,
+            base_rate: isIntern ? 0 : (getShiftBaseRate(shift.key) || shift.rate),
             late_minutes: lateMinutes,
             penalty_amount: penaltyAmt,
             bonus_amount: 0,
@@ -984,24 +988,24 @@ function ClockOutModal({ crew, att, attendance, crew_list, onClose, onDone }: {
     const isIntern = (crew as any).status_gaji === 'INTERN'
     const isCafe = isCafeCrew(crew)
 
-    // Fetch today's omset
+    // Fetch today's omset (Studio from transactions, Méra Hause from cafe_orders)
     useEffect(() => {
-        if (isCafe) return
-        const fetch = async () => {
+        const fetchOmset = async () => {
             const day = todayISO()
             const isoStart = wibDayToISOStart(day)
             const isoEnd = wibDayToISOEnd(day)
-            const { data } = await (supabase.from('transactions') as any)
+            const table = isCafe ? 'cafe_orders' : 'transactions'
+            const { data } = await (supabase.from(table) as any)
                 .select('total_amount,payment_method')
                 .eq('status', 'PAID')
                 .gte('created_at', isoStart)
                 .lte('created_at', isoEnd)
             const rows = (data ?? []) as { total_amount: number; payment_method: string | null }[]
-            const cash = rows.filter(r => r.payment_method === 'CASH').reduce((s, r) => s + r.total_amount, 0)
-            const qris = rows.filter(r => ['QRIS', 'ONLINE_QRIS', 'TRANSFER'].includes(r.payment_method ?? '')).reduce((s, r) => s + r.total_amount, 0)
+            const cash = rows.filter(r => r.payment_method === 'CASH').reduce((s, r) => s + Number(r.total_amount || 0), 0)
+            const qris = rows.filter(r => ['QRIS', 'ONLINE_QRIS', 'TRANSFER'].includes(r.payment_method ?? '')).reduce((s, r) => s + Number(r.total_amount || 0), 0)
             setOmset({ cash, qris, total: cash + qris })
         }
-        fetch()
+        fetchOmset()
     }, [isCafe])
 
     useEffect(() => { cam.start() }, [])
@@ -1024,15 +1028,24 @@ function ClockOutModal({ crew, att, attendance, crew_list, onClose, onDone }: {
     const studioProCountToday = new Set(studioProAttToday.map(a => a.crew_id)).size
     const isWeekendShift = isWeekendDay(new Date(att.clock_in))
     // Spreadsheet rule: Weekend (Fri-Sun) 1 crew -> Rp 100.000, 2 crew -> Rp 35.000; Weekday (Mon-Thu) -> Rp 75.000
+    const rules = loadCrewRules()
     const isSoloWeekendStudio = !isCafe && !isIntern && isWeekendShift && studioProCountToday === 1
-    const effectiveBaseRate = isSoloCafe && att.base_rate < 75_000
-        ? 75_000
-        : isSoloWeekendStudio && att.base_rate < 100_000
-        ? 100_000
+    const effectiveBaseRate = isSoloCafe && att.base_rate < rules.hauseFullTime
+        ? rules.hauseFullTime
+        : isSoloWeekendStudio && att.base_rate < rules.studioWeekendFull
+        ? rules.studioWeekendFull
         : att.base_rate
 
-    const bonus = !isCafe && omset && !isIntern ? calcDailyBonus(omset.total, studioProCountToday) : 0
-    const target = TARGET_DAILY_OMSET
+    const bonus = omset && !isIntern
+        ? isCafe
+            ? calcHauseFlatBonus(omset.total, todayISO(), rules)
+            : calcDailyBonus(omset.total, studioProCountToday)
+        : 0
+    const target = isCafe
+        ? (new Date(`${todayISO()}T12:00:00Z`).getUTCDay() === 0 || new Date(`${todayISO()}T12:00:00Z`).getUTCDay() === 6
+            ? rules.hauseBonusWeekendTarget
+            : rules.hauseBonusWeekdayTarget)
+        : rules.bonusTargetOmset
 
     const handleCapture = () => {
         const data = cam.capture({
@@ -1075,22 +1088,29 @@ function ClockOutModal({ crew, att, attendance, crew_list, onClose, onDone }: {
         const updatePayload: any = {
             clock_out: new Date().toISOString(),
             status: 'COMPLETED',
-            bonus_amount: isIntern || isCafe ? 0 : bonus,
+            bonus_amount: isIntern ? 0 : bonus,
             photo_out_url: photoUrl,
         }
-        if (isSoloCafe && att.base_rate < 75_000) {
-            updatePayload.base_rate = 75_000
-        } else if (isSoloWeekendStudio && att.base_rate < 100_000) {
-            updatePayload.base_rate = 100_000
+        if (isSoloCafe && att.base_rate < rules.hauseFullTime) {
+            updatePayload.base_rate = rules.hauseFullTime
+        } else if (isSoloWeekendStudio && att.base_rate < rules.studioWeekendFull) {
+            updatePayload.base_rate = rules.studioWeekendFull
         }
 
         const { error } = await (supabase.from('attendance') as any)
             .update(updatePayload)
             .eq('id', att.id)
 
-        // Sync fair daily bonus to all other Studio PRO crew who worked today (e.g. Shift 1 who already clocked out)
-        if (!error && !isCafe && !isIntern && studioProAttToday.length > 1) {
-            const otherIds = studioProAttToday
+        // Sync fair daily bonus to all other PRO crew who worked today (Studio or Méra Hause)
+        const sameTeamProToday = isCafe
+            ? cafeAttToday.filter(a => {
+                const c = crew_list.find(cr => cr.id === a.crew_id)
+                return (c as any)?.status_gaji !== 'INTERN'
+            })
+            : studioProAttToday
+
+        if (!error && !isIntern && sameTeamProToday.length > 1) {
+            const otherIds = sameTeamProToday
                 .filter(a => a.id !== att.id)
                 .map(a => a.id)
             if (otherIds.length > 0) {
