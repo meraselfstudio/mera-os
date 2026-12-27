@@ -84,6 +84,8 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
     const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null)
     const [drawerTab, setDrawerTab] = useState<'claim' | 'card' | 'history'>('claim')
     const [previewCardSide, setPreviewCardSide] = useState<'front' | 'back'>('front')
+    const [drawerPayMethod, setDrawerPayMethod] = useState<'QRIS' | 'CASH'>('QRIS')
+    const [recordStudioTx, setRecordStudioTx] = useState<boolean>(true)
     const [memberRedemptions, setMemberRedemptions] = useState<MpcRedemption[]>([])
     const [busyAction, setBusyAction] = useState<string | null>(null)
     const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
@@ -421,6 +423,34 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
 
             if (error) throw new Error(error.message)
 
+            // Log activation / renewal payment into Studio transactions (CASH / QRIS) for Studio Finance & Daily Recap
+            const memberPrice = isPending
+                ? MPC_PRICE_NEW
+                : isEarlyRenewal
+                ? MPC_PRICE_EARLY_RENEWAL
+                : MPC_PRICE_RENEWAL
+            const tierCode = isPending ? 'NEW' : isEarlyRenewal ? 'EARLY' : 'RENEW'
+            let txRecorded = false
+            if (recordStudioTx) {
+                const randTag = Math.random().toString(36).slice(2, 6).toUpperCase()
+                const { error: txErr } = await (supabase.from('transactions') as any).insert({
+                    session_id: `MPC-${member.member_code}-${tierCode}-${randTag}`,
+                    registration_id: null,
+                    processed_by: null,
+                    selection_start_time: null,
+                    total_amount: memberPrice,
+                    discount_amount: 0,
+                    discount_reason: null,
+                    payment_method: drawerPayMethod,
+                    status: 'PAID',
+                })
+                if (txErr) {
+                    console.error('[MembersBoard] Failed to record Studio transaction:', txErr)
+                } else {
+                    txRecorded = true
+                }
+            }
+
             // Log renewal transactions in redemptions audit trail
             if (!isPending) {
                 const renewalBenefit: MpcBenefitType = isEarlyRenewal
@@ -430,12 +460,17 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
                 await (supabase.from('mera_member_redemptions') as any).insert({
                     member_id: member.id,
                     benefit_type: renewalBenefit,
-                    notes: `${isEarlyRenewal ? 'Early Renewal Rp 30.000' : 'Standard Renewal Rp 40.000'} → aktif s/d ${formatMpcDateId(nextUntil.toISOString())} (${drawerActivatedBy}) · Slot stamp baru aktif (sisa stamp lama tetap diteruskan)`,
+                    notes: `${isEarlyRenewal ? 'Early Renewal Rp 30.000' : 'Standard Renewal Rp 40.000'} (${drawerPayMethod}) → aktif s/d ${formatMpcDateId(nextUntil.toISOString())} (${drawerActivatedBy}) · Slot stamp baru aktif (sisa stamp lama tetap diteruskan)`,
                     staff_name: staffName,
                 })
             }
 
-            showToast('ok', `${member.full_name} aktif hingga ${formatMpcDateId(nextUntil.toISOString())}`)
+            showToast(
+                'ok',
+                `${member.full_name} aktif hingga ${formatMpcDateId(nextUntil.toISOString())}${
+                    txRecorded ? ` · Tercatat di Rekap Studio (${drawerPayMethod} Rp ${memberPrice.toLocaleString('id-ID')})` : ''
+                }`
+            )
             await Promise.all([loadAll(), loadMemberRedemptions(member.id)])
         } catch (err) {
             showToast('err', err instanceof Error ? err.message : 'Gagal mengaktifkan member.')
@@ -2030,6 +2065,41 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
                                                 </option>
                                             ))}
                                         </select>
+                                    </div>
+
+                                    <div style={{ marginTop: 4 }}>
+                                        <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: TEXT_MUTED, marginBottom: 4 }}>
+                                            Pembayaran Member (Masuk Rekap Studio)
+                                        </label>
+                                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 8 }}>
+                                            {(['QRIS', 'CASH'] as const).map(method => (
+                                                <button
+                                                    key={method}
+                                                    type="button"
+                                                    onClick={() => setDrawerPayMethod(method)}
+                                                    style={{
+                                                        padding: '8px 10px',
+                                                        borderRadius: 10,
+                                                        border: drawerPayMethod === method ? `1.5px solid ${MAROON}` : `1px solid ${BORDER}`,
+                                                        background: drawerPayMethod === method ? 'rgba(98,33,40,0.22)' : SURFACE,
+                                                        color: drawerPayMethod === method ? '#FFF' : TEXT_MUTED,
+                                                        fontSize: 12,
+                                                        fontWeight: 700,
+                                                        cursor: 'pointer',
+                                                    }}
+                                                >
+                                                    {method === 'QRIS' ? 'QRIS Studio' : 'CASH Studio'}
+                                                </button>
+                                            ))}
+                                        </div>
+                                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 11.5, color: TEXT_MUTED, cursor: 'pointer' }}>
+                                            <input
+                                                type="checkbox"
+                                                checked={recordStudioTx}
+                                                onChange={e => setRecordStudioTx(e.target.checked)}
+                                            />
+                                            <span>Catat otomatis ke Transaksi, QRIS &amp; Rekap Studio</span>
+                                        </label>
                                     </div>
 
                                     <button

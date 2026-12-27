@@ -40,7 +40,7 @@ const TAB_META: Record<OwnerTab, { title: string; sub: string }> = {
   finance: { title: 'Finance & Expenses', sub: 'Laporan pemasukan, pengeluaran & margin kedua unit' },
   attendance: { title: 'Crew Management', sub: 'Payroll, bonus & fee, aturan base gaji, shift recap & absensi kru' },
   members: { title: 'Méra Member Card', sub: 'Kelola member aktif, aktivasi, stamp & penukaran benefit' },
-  settings: { title: 'Owner Settings', sub: 'Kelola produk studio, ruangan, kru & konfigurasi Méra Hause' },
+  settings: { title: 'Owner Settings', sub: 'Kelola ruangan, pricelist Studio & produk Méra Hause' },
 }
 
 export const OwnerDashboard: React.FC = () => {
