@@ -158,7 +158,7 @@ mera-os/
 - **Proxy unggahan strip** (`/api/upload-strip`) — proxy untuk permintaan POST strip photobooth ke Google Apps Script
 
 ### POS Dashboard (`pos-dashboard`)
-Semua fitur berada di `App.tsx` atau sub-komponen (`AttendanceBoard.tsx`, `CrewAttendanceDetailModal.tsx`). Navigasi adalah peralihan state view-key (`schedule`, `booking`, `finance`, `monthly`, `attendance`). **Menggunakan UI Mobile-First.** *(Kiosk, Capture Engine, dan Cafe POS sudah dihapus dari monorepo.)*
+Semua fitur berada di `App.tsx` atau sub-komponen (`AttendanceBoard.tsx`, `CrewAttendanceDetailModal.tsx`). Navigasi adalah peralihan state view-key (`schedule`, `booking`, `finance`, `monthly`, `attendance`). **Menggunakan UI Mobile-First.** *(Kiosk dan Cafe POS sudah dihapus dari monorepo.)*
 
 - **Otentikasi PIN** — PIN Pemilik (`VITE_OWNER_PIN_HASH`, tersimpan ke `localStorage`), PIN Kru via `pin_hash` per-kru.
 - **Booking & POS Board** (`view: 'booking'`) — langganan Supabase Realtime langsung pada `registrations` & `transactions`. Kolom `Pending`, `Verified`, `In Studio`, `Active TXs`, dan `Paid Today`. Booking yang sudah `COMPLETED` atau `PAID` otomatis hilang dari kolom kiri dan hanya muncul di `Paid Today`.
@@ -624,19 +624,16 @@ pnpm clean
 - Menambahkan paket baru ke database (Basic Studio, Close Up Room, Pas Photo) dan mengatur slot *sharing* (*Close Up* & *Pas Photo* menggunakan slot fisik yang sama).
 - Mengganti aset warna *background* (menghapus Brown, Dusty Pink, Blue, lalu menambahkan Soft Pink, Choco, Olive Green).
 
-### 3. Otomasi Capture Engine
-- Menambahkan endpoint `POST /api/sessions/create` dan `GET /api/sessions/:sessionId/stats` di `server.js` Mac Mini untuk otomatisasi pembuatan *folder* sesi Capture One.
-
-### 4. Integrasi GDrive via Google Apps Script Proxy
+### 3. Integrasi GDrive via Google Apps Script Proxy
 - Script Google Apps Script telah disempurnakan (mendukung `doGet` dan `doPost`) sebagai proxy *serverless* tanpa batas CORS.
 - Berfungsi penuh untuk menyimpan *strip photobooth* (gratis) dan *foto absensi kru* (wajib) langsung ke Google Drive studio secara otomatis di *background*.
 
-### 5. Pembaruan Manajemen Kru & Magang (POS Dashboard)
+### 4. Pembaruan Manajemen Kru & Magang (POS Dashboard)
 - Menambahkan jenis status gaji baru: `INTERN` (anak magang).
 - Akun berstatus *Intern* dapat menggunakan mesin absensi, namun diblokir dari akses masuk ke dasbor POS utama.
 - Fitur eksport laporan (PDF) terpisah untuk rekap absen khusus anak magang.
 
-### 6. Perbaikan UI & Fitur POS Dashboard
+### 5. Perbaikan UI & Fitur POS Dashboard
 - **Fitur Laci Kasir & Pembayaran**: Menambahkan indikator saldo laci kas, perhitungan uang kembalian (*change*) untuk nota cetak termal, serta melabeli pembayaran `Online QRIS` vs `Keep Slot` dengan warna di Ringkasan Booking.
 - **Edit Package**: Kru kini bisa langsung mengubah Paket (Package) tamu pada saat di studio dari rincian booking.
 - **Stuck Login Crew PRO (Bugfix)**: Memperbaiki zona waktu (*timezone WIB to UTC mismatch*) yang menyebabkan sistem gagal membaca absen kru di pagi hari.
@@ -647,7 +644,7 @@ pnpm clean
 ## 16. Pembaruan Sistem & Hardening (Desember 2026)
 
 ### 1. Penyederhanaan Monorepo
-- Menghapus penuh `apps/kiosk`, `apps/capture-engine`, `Méra Studio.app`, `start-studio.command`, `.vercel-kiosk-project.json`, dan seluruh modul **Cafe POS** (`apps/pos-dashboard/src/components/cafe/`).
+- Menghapus penuh `apps/kiosk`, `Méra Studio.app`, `start-studio.command`, `.vercel-kiosk-project.json`, dan seluruh modul **Cafe POS** (`apps/pos-dashboard/src/components/cafe/`).
 - Monorepo kini fokus pada 2 aplikasi produksi di Vercel: `customer-portal` dan `pos-dashboard`.
 
 ### 2. Perbaikan Bug Fungsional (Batch A)

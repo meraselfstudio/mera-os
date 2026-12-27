@@ -18,15 +18,6 @@ importers:
         specifier: ^5.7.2
         version: 5.9.3
 
-  apps/capture-engine:
-    dependencies:
-      dotenv:
-        specifier: ^16.4.5
-        version: 16.6.1
-      express:
-        specifier: ^4.19.2
-        version: 4.22.1
-
   apps/customer-portal:
     dependencies:
       '@mera/supabase':
