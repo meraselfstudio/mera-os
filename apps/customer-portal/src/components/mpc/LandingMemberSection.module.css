@@ -78,7 +78,7 @@
     overflow: hidden;
     box-shadow: 0 14px 28px rgba(44, 24, 16, 0.24);
     border: none;
-    background: #1C1817;
+    background: #EFEAE4;
     cursor: pointer;
     transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease;
     will-change: transform;

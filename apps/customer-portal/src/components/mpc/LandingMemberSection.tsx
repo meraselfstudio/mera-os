@@ -63,7 +63,6 @@ export default function LandingMemberSection() {
                                 alt={card.alt}
                                 width={1011}
                                 height={639}
-                                loading="lazy"
                                 decoding="async"
                             />
                         </div>
