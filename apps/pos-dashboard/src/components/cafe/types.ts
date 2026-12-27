@@ -13,6 +13,7 @@ export interface CafeCategory {
 export interface CafeProduct {
   id: string
   category_id?: string | null
+  code?: string | null
   name: string
   description?: string | null
   price: number
@@ -30,7 +31,7 @@ export interface CafeCartItem {
 }
 
 export type CafeOrderType = 'DINE_IN' | 'TAKEAWAY'
-export type CafePaymentMethod = 'CASH' | 'QRIS' | 'TRANSFER'
+export type CafePaymentMethod = 'CASH' | 'QRIS' | 'CASH_QRIS' | 'TRANSFER'
 export type CafeOrderStatus = 'OPEN_BILL' | 'PAID' | 'CANCELLED' | 'REFUNDED'
 
 export interface CafeOrderItem {
@@ -63,4 +64,8 @@ export interface CafeOrder {
   notes?: string | null
   created_at: string
   items?: CafeOrderItem[]
+  /** Optional transient member metadata for receipt printing */
+  member_code?: string | null
+  member_name?: string | null
+  member_stamps_after?: number | null
 }

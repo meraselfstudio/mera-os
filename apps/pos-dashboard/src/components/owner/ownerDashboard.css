@@ -1,0 +1,701 @@
+/* ============================================================
+   Méra OS — Owner Dashboard Styles (Apple HIG Executive UI)
+   Responsive Desktop Sidebar + Mobile Floating Bottom Dock
+   ============================================================ */
+
+.owner-shell {
+  min-height: 100dvh;
+  display: flex;
+  background:
+    radial-gradient(900px 500px at 0% 0%, var(--mera-bg-glow-1), transparent 65%),
+    radial-gradient(700px 420px at 100% 0%, var(--mera-bg-glow-2), transparent 60%),
+    var(--mera-bg);
+  color: var(--mera-text-primary);
+}
+
+/* ── Desktop Sidebar ── */
+.owner-sidebar {
+  width: 248px;
+  flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: 20px 14px 18px;
+  background: var(--mera-sidebar-bg);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border-right: 1px solid var(--mera-border);
+  z-index: 20;
+}
+
+.owner-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 6px 10px 18px;
+  border-bottom: 1px solid var(--mera-border);
+  margin-bottom: 14px;
+}
+
+.owner-brand-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, var(--mera-accent), var(--mera-accent-bright));
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 16px rgba(122, 35, 45, 0.3);
+  flex-shrink: 0;
+}
+
+.owner-brand-title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.owner-brand-sub {
+  font-size: 11px;
+  color: var(--mera-text-secondary);
+  margin-top: 2px;
+}
+
+.owner-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+}
+
+.owner-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--mera-text-secondary);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  transition: all 0.16s var(--mera-ease);
+}
+
+.owner-nav-btn:hover {
+  background: var(--mera-surface-hover);
+  color: var(--mera-text-primary);
+}
+
+.owner-nav-btn.active {
+  background: var(--mera-accent-light);
+  border-color: var(--mera-maroon-soft);
+  color: var(--mera-text-primary);
+  font-weight: 600;
+}
+
+.owner-nav-btn.active svg {
+  color: var(--mera-accent-bright);
+}
+
+.owner-sidebar-footer {
+  padding-top: 12px;
+  border-top: 1px solid var(--mera-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.owner-sidebar-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--mera-surface-raised);
+  font-size: 11.5px;
+  color: var(--mera-text-secondary);
+}
+
+.owner-footer-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.owner-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--mera-border);
+  background: var(--mera-surface);
+  color: var(--mera-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  transition: all 0.15s ease;
+}
+
+.owner-icon-btn:hover {
+  background: var(--mera-surface-hover);
+  color: var(--mera-text-primary);
+  border-color: var(--mera-border-strong);
+}
+
+.owner-icon-btn.danger:hover {
+  color: var(--mera-error);
+  border-color: rgba(239, 68, 68, 0.35);
+  background: var(--mera-error-bg);
+}
+
+/* ── Main Content Area ── */
+.owner-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.owner-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 24px;
+  background: var(--mera-topbar-bg);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-bottom: 1px solid var(--mera-border);
+}
+
+.owner-topbar-title {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.owner-topbar-sub {
+  font-size: 12px;
+  color: var(--mera-text-secondary);
+  margin-top: 1px;
+}
+
+.owner-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.owner-content {
+  padding: 20px 24px 40px;
+  max-width: 1320px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.owner-content-flush {
+  padding: 0 0 40px;
+  width: 100%;
+}
+
+/* ── Sub-tabs (Segmented Control) ── */
+.owner-subtabs-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.owner-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--mera-surface-raised);
+  border: 1px solid var(--mera-border);
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.owner-seg-btn {
+  padding: 7px 14px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: var(--mera-text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.owner-seg-btn:hover {
+  color: var(--mera-text-primary);
+}
+
+.owner-seg-btn.active {
+  background: var(--mera-surface);
+  color: var(--mera-text-primary);
+  box-shadow: var(--mera-shadow-sm);
+}
+
+/* ── Cards & Grids ── */
+.owner-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.owner-card {
+  background: var(--mera-surface);
+  border: 1px solid var(--mera-border);
+  border-radius: 16px;
+  padding: 18px;
+  box-shadow: var(--mera-shadow-sm);
+}
+
+.owner-kpi-card {
+  background: var(--mera-surface);
+  border: 1px solid var(--mera-border);
+  border-radius: 16px;
+  padding: 16px 18px;
+  box-shadow: var(--mera-shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.owner-kpi-card.hero {
+  background: linear-gradient(145deg, var(--mera-accent), #4E161D);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+.owner-kpi-card.hero .owner-kpi-label,
+.owner-kpi-card.hero .owner-kpi-sub {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.owner-kpi-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.owner-kpi-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mera-text-secondary);
+  letter-spacing: 0.01em;
+}
+
+.owner-kpi-value {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.owner-kpi-sub {
+  font-size: 11.5px;
+  color: var(--mera-text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.owner-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.owner-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.owner-section-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.owner-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.owner-pill.studio {
+  background: var(--mera-accent-light);
+  color: var(--mera-accent-bright);
+}
+
+.owner-pill.hause {
+  background: var(--mera-warning-bg);
+  color: var(--mera-gold);
+}
+
+.owner-pill.success {
+  background: var(--mera-success-bg);
+  color: var(--mera-success);
+}
+
+.owner-pill.danger {
+  background: var(--mera-error-bg);
+  color: var(--mera-error);
+}
+
+/* ── Comparison Bar ── */
+.owner-split-bar {
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  display: flex;
+  background: var(--mera-surface-raised);
+  margin: 10px 0 14px;
+}
+
+.owner-split-studio {
+  background: linear-gradient(90deg, #7A232D, #A83442);
+  height: 100%;
+  transition: width 0.35s var(--mera-ease);
+}
+
+.owner-split-hause {
+  background: linear-gradient(90deg, #C78A2E, #E5B45B);
+  height: 100%;
+  transition: width 0.35s var(--mera-ease);
+}
+
+/* ── Mini Stacked Daily Chart ── */
+.owner-chart-wrap {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 150px;
+  padding-top: 12px;
+  overflow-x: auto;
+}
+
+.owner-chart-col {
+  flex: 1;
+  min-width: 32px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.owner-chart-bar-stack {
+  width: 100%;
+  max-width: 34px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--mera-surface-raised);
+}
+
+.owner-chart-seg-hause {
+  background: linear-gradient(180deg, #E5B45B, #C78A2E);
+  width: 100%;
+  transition: height 0.3s var(--mera-ease);
+}
+
+.owner-chart-seg-studio {
+  background: linear-gradient(180deg, #A83442, #7A232D);
+  width: 100%;
+  transition: height 0.3s var(--mera-ease);
+}
+
+.owner-chart-label {
+  font-size: 10.5px;
+  color: var(--mera-text-tertiary);
+  white-space: nowrap;
+}
+
+/* ── Tables & Lists ── */
+.owner-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.owner-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.owner-table th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--mera-text-tertiary);
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--mera-border);
+  white-space: nowrap;
+}
+
+.owner-table td {
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--mera-border);
+  vertical-align: middle;
+}
+
+.owner-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.owner-table tbody tr.clickable {
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.owner-table tbody tr.clickable:hover {
+  background: var(--mera-surface-hover);
+}
+
+.owner-feed-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--mera-border);
+}
+
+.owner-feed-item:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+/* ── Inputs & Buttons ── */
+.owner-input,
+.owner-select {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--mera-border-strong);
+  background: var(--mera-surface-raised);
+  color: var(--mera-text-primary);
+  font-size: 13px;
+  font-family: var(--mera-font);
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.owner-input:focus,
+.owner-select:focus {
+  border-color: var(--mera-accent-bright);
+}
+
+.owner-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 15px;
+  border-radius: 10px;
+  border: none;
+  background: var(--mera-accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  transition: background 0.15s ease;
+}
+
+.owner-btn-primary:hover:not(:disabled) {
+  background: var(--mera-accent-hover);
+}
+
+.owner-btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ── PIN Gate Screen ── */
+.owner-pin-screen {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background:
+    radial-gradient(800px 460px at 50% 0%, var(--mera-bg-glow-1), transparent 70%),
+    var(--mera-bg);
+}
+
+.owner-pin-card {
+  width: 100%;
+  max-width: 360px;
+  background: var(--mera-surface);
+  border: 1px solid var(--mera-border);
+  border-radius: 24px;
+  padding: 28px 24px 24px;
+  box-shadow: var(--mera-shadow-lg);
+  text-align: center;
+}
+
+.owner-pin-dots {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  margin: 22px 0 10px;
+}
+
+.owner-pin-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: 2px solid var(--mera-border-strong);
+  transition: all 0.15s ease;
+}
+
+.owner-pin-dot.filled {
+  background: var(--mera-accent-bright);
+  border-color: var(--mera-accent-bright);
+  transform: scale(1.12);
+}
+
+.owner-pin-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.owner-pin-key {
+  height: 54px;
+  border-radius: 14px;
+  border: 1px solid var(--mera-border);
+  background: var(--mera-surface-raised);
+  color: var(--mera-text-primary);
+  font-size: 20px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.12s ease;
+}
+
+.owner-pin-key:hover {
+  background: var(--mera-surface-hover);
+}
+
+.owner-pin-key:active {
+  transform: scale(0.95);
+}
+
+/* ── Mobile Bottom Dock ── */
+.owner-mobile-dock {
+  display: none;
+}
+
+@media (max-width: 1080px) {
+  .owner-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 860px) {
+  .owner-sidebar {
+    display: none;
+  }
+
+  .owner-topbar {
+    padding: 12px 16px;
+  }
+
+  .owner-content {
+    padding: 16px 14px 96px;
+  }
+
+  .owner-content-flush {
+    padding: 0 0 96px;
+  }
+
+  .owner-grid-2 {
+    grid-template-columns: 1fr;
+  }
+
+  .owner-kpi-value {
+    font-size: 20px;
+  }
+
+  .owner-mobile-dock {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    z-index: 40;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 2px;
+    padding: 6px;
+    border-radius: 18px;
+    background: var(--mera-sidebar-bg);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    border: 1px solid var(--mera-border-strong);
+    box-shadow: var(--mera-shadow-lg);
+  }
+
+  .owner-dock-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 7px 4px;
+    border-radius: 12px;
+    border: none;
+    background: transparent;
+    color: var(--mera-text-secondary);
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+
+  .owner-dock-btn.active {
+    background: var(--mera-accent-light);
+    color: var(--mera-accent-bright);
+  }
+}

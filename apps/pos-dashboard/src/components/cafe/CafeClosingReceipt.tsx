@@ -111,6 +111,10 @@ export const CafeClosingReceipt: React.FC<CafeClosingReceiptProps> = ({ recap })
         <div style={{ fontSize: '11px', marginBottom: '8px' }}>
           <div style={{ fontWeight: 'bold', marginBottom: '4px' }}>REKONSILIASI KAS LACI:</div>
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span>Modal Wajib Laci:</span>
+            <span>Rp {(recap.drawerFloat ?? 100_000).toLocaleString('id-ID')}</span>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <span>Kas Tunai Masuk:</span>
             <span>Rp {recap.cashTotal.toLocaleString('id-ID')}</span>
           </div>
@@ -119,11 +123,15 @@ export const CafeClosingReceipt: React.FC<CafeClosingReceiptProps> = ({ recap })
             <span>-Rp {recap.cashExpenses.toLocaleString('id-ID')}</span>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 'bold', marginTop: '4px', padding: '4px 0', borderTop: '1px solid #000', fontSize: '13px' }}>
-            <span>KAS FISIK LACI:</span>
+            <span>TOTAL FISIK LACI:</span>
             <span>Rp {recap.netCashInDrawer.toLocaleString('id-ID')}</span>
           </div>
-          <div style={{ fontSize: '10px', color: '#555', fontStyle: 'italic', marginTop: '2px' }}>
-            *Uang fisik di laci kasir wajib sesuai nominal ini saat serah terima.
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', fontWeight: 'bold' }}>
+            <span>Setoran Cash:</span>
+            <span>Rp {(recap.cashTotal - recap.cashExpenses).toLocaleString('id-ID')}</span>
+          </div>
+          <div style={{ fontSize: '10px', color: '#555', fontStyle: 'italic', marginTop: '3px' }}>
+            *Sisakan Rp {(recap.drawerFloat ?? 100_000).toLocaleString('id-ID')} di laci kasir saat serah terima shift.
           </div>
         </div>
 

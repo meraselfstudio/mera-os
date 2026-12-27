@@ -1,7 +1,28 @@
 import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react'
-import { Award, Banknote, Calendar, Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Clock3, Coffee, Copy, CreditCard, Delete, Download, ExternalLink, Layers3, LogOut, MessageCircle, Monitor, Moon, Plus, QrCode, Receipt, Send, Sun, TrendingUp, Users, X } from 'lucide-react'
+import { Award, Banknote, BookOpen, Calendar, Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Clock3, Coffee, Copy, CreditCard, Delete, Download, ExternalLink, Layers3, LogOut, MessageCircle, Monitor, Moon, Plus, QrCode, Receipt, Send, Settings, Sun, TrendingUp, Users, Wallet, X } from 'lucide-react'
 import html2canvas from 'html2canvas'
 import { createPOSClient } from '@mera/supabase'
+const isCafeExpense = (e?: { kategori?: string | null; keterangan?: string | null } | null): boolean => {
+  if (!e) return false
+  const cat = (e.kategori || '').toLowerCase().trim()
+  const ket = (e.keterangan || '').toLowerCase()
+  return (
+    cat.startsWith('cafe') ||
+    cat.includes('hause') ||
+    cat === 'bahan baku' ||
+    cat === 'staffmeal' ||
+    cat === 'equipment' ||
+    ket.includes('[méra hause]') ||
+    ket.includes('[mera hause]') ||
+    ket.includes('[nona]') ||
+    ket.includes('[izza]') ||
+    ket.includes('[bhagas]') ||
+    ket.includes('(nona)') ||
+    ket.includes('(izza)') ||
+    ket.includes('(bhagas)')
+  )
+}
+
 const supabase = createPOSClient()
 import type { Attendance, Crew, Expense, Product, Registration, RegistrationStatus, Transaction, TransactionStatus, PaymentMethod, BookingAddons } from '@mera/supabase'
 import { hitungHargaBertingkat, calcBookingLineItems } from '@mera/supabase'
@@ -11,15 +32,20 @@ import TicketQrScannerModal from './components/TicketQrScannerModal'
 import MembersBoard from './components/MembersBoard'
 import BookingMemberActionModal from './components/BookingMemberActionModal'
 import { CafePosView } from './components/cafe/CafePosView'
+import { StudioExpenseScanner } from './components/StudioExpenseScanner'
+import { CafeRecipeBookView } from './components/cafe/CafeRecipeBookView'
+import { CafeStockOpnameView } from './components/cafe/CafeStockOpnameView'
+import { CafeSettingsView } from './components/cafe/CafeSettingsView'
+import { CafeFinanceView } from './components/cafe/CafeFinanceView'
+import { CafeExpensesView } from './components/cafe/CafeExpensesView'
 
-type ViewKey = 'schedule' | 'booking' | 'members' | 'finance' | 'attendance' | 'cafe_pos'
+type ViewKey = 'schedule' | 'booking' | 'members' | 'finance' | 'attendance' | 'cafe_pos' | 'recipes' | 'stock_opname' | 'cafe_expenses' | 'cafe_finance' | 'settings'
 type RoleKey = 'crew' | 'owner'
 type StudioBucket = 'BASIC' | 'CLOSEUP' | 'GRANDMA' | 'QUEUE'
 
 const ownerNavItems: Array<{ key: ViewKey; label: string; icon: React.ReactNode }> = [
   { key: 'schedule', label: 'Schedule', icon: <Calendar size={18} /> },
   { key: 'booking', label: 'POS', icon: <ClipboardList size={18} /> },
-  { key: 'cafe_pos', label: 'Méra Hause', icon: <Coffee size={18} /> },
   { key: 'members', label: 'Member Management', icon: <Award size={18} /> },
   { key: 'finance', label: 'Finance', icon: <Banknote size={18} /> },
   { key: 'attendance', label: 'Attendance', icon: <Clock3 size={18} /> },
@@ -34,9 +60,22 @@ const crewNavItems: Array<{ key: ViewKey; label: string; icon: React.ReactNode }
 ]
 
 const cafeCrewNavItems: Array<{ key: ViewKey; label: string; icon: React.ReactNode }> = [
-  { key: 'cafe_pos', label: 'POS Méra Hause', icon: <Coffee size={18} /> },
-  { key: 'members', label: 'Member Management', icon: <Award size={18} /> },
-  { key: 'attendance', label: 'Attendance', icon: <Clock3 size={18} /> },
+  { key: 'cafe_pos', label: 'POS', icon: <Coffee size={18} /> },
+  { key: 'recipes', label: 'Resep', icon: <BookOpen size={18} /> },
+  { key: 'stock_opname', label: 'Opname', icon: <ClipboardList size={18} /> },
+  { key: 'cafe_expenses', label: 'Rekap', icon: <Wallet size={18} /> },
+  { key: 'members', label: 'Member', icon: <Award size={18} /> },
+  { key: 'settings', label: 'Setting', icon: <Settings size={18} /> },
+]
+
+const cafeOwnerNavItems: Array<{ key: ViewKey; label: string; icon: React.ReactNode }> = [
+  { key: 'cafe_pos', label: 'POS', icon: <Coffee size={18} /> },
+  { key: 'recipes', label: 'Resep', icon: <BookOpen size={18} /> },
+  { key: 'stock_opname', label: 'Opname', icon: <ClipboardList size={18} /> },
+  { key: 'cafe_expenses', label: 'Rekap', icon: <Wallet size={18} /> },
+  { key: 'members', label: 'Member', icon: <Award size={18} /> },
+  { key: 'cafe_finance', label: 'Finance', icon: <Banknote size={18} /> },
+  { key: 'settings', label: 'Setting', icon: <Settings size={18} /> },
 ]
 
 const OWNER_PIN_LENGTH = 4
@@ -44,7 +83,8 @@ const OWNER_PIN_LENGTH = 4
 const isHauseSubdomain =
   typeof window !== 'undefined' &&
   (window.location.hostname === 'hause.meraselfstudio.com' ||
-    window.location.hostname.startsWith('hause.'))
+    window.location.hostname.startsWith('hause.') ||
+    new URLSearchParams(window.location.search).get('mode') === 'hause')
 
 function escapeHtml(str: string): string {
   return str
@@ -412,7 +452,6 @@ export default function App() {
   const [discountReasonInput, setDiscountReasonInput] = useState('')
   const [sessionAddons, setSessionAddons] = useState<Record<number, number>>({})
   const receiptRef = useRef<HTMLDivElement>(null)
-  const payslipRef = useRef<HTMLDivElement>(null)
   const [activeCrewId, setActiveCrewId] = useState<string | null>(() => {
     if (typeof window !== 'undefined') return localStorage.getItem('mera_pos_crew_id')
     return null
@@ -451,6 +490,7 @@ export default function App() {
   const [monthTx, setMonthTx] = useState<Transaction[]>([])
   const [monthExp, setMonthExp] = useState<Expense[]>([])
   const [monthAtt, setMonthAtt] = useState<Attendance[]>([])
+  const [monthHauseAtt, setMonthHauseAtt] = useState<Attendance[]>([])
   const [crewList, setCrewList] = useState<Crew[]>([])
   const [selectedCrewDetail, setSelectedCrewDetail] = useState<Crew | null>(null)
   const [monthLoading, setMonthLoading] = useState(false)
@@ -496,14 +536,27 @@ export default function App() {
     return crewList.find(c => c.id === activeCrewId) ?? null
   }, [activeCrewId, crewList])
 
-  const isActiveCafeCrew = role === 'crew' && (isCafeCrew(activeCrew) || isHauseSubdomain)
-
-  // Keep Méra Hause crew (Nona / Izza / Bhagas) focused on POS Méra Hause, Member Management & Attendance
+  // Keep hause.meraselfstudio.com strictly on Méra Hause ops, and os.meraselfstudio.com strictly on Méra SelfStudio
   useEffect(() => {
-    if (isActiveCafeCrew && view !== 'cafe_pos' && view !== 'members' && view !== 'attendance') {
-      setView('cafe_pos')
+    if (isHauseSubdomain) {
+      if (view === 'cafe_finance' && role !== 'owner') {
+        setView('cafe_pos')
+      } else if (
+        view !== 'cafe_pos' &&
+        view !== 'recipes' &&
+        view !== 'stock_opname' &&
+        view !== 'cafe_expenses' &&
+        view !== 'cafe_finance' &&
+        view !== 'members' &&
+        view !== 'attendance' &&
+        view !== 'settings'
+      ) {
+        setView('cafe_pos')
+      }
+    } else if (view === 'cafe_pos' || view === 'recipes' || view === 'stock_opname' || view === 'cafe_expenses' || view === 'cafe_finance' || view === 'settings') {
+      setView('schedule')
     }
-  }, [isActiveCafeCrew, view])
+  }, [view, role])
 
   const isDashboardUnlocked = useMemo(() => {
     if (role === 'owner') return true
@@ -517,20 +570,32 @@ export default function App() {
     return hasActiveAttendance
   }, [role, activeCrewId, activeCrew, attendance])
 
-  // Core loader — accepts explicit ISO date range
-  const loadRecapRange = useCallback(async (start: string, end: string) => {
+  // Core loader — accepts explicit ISO date range (+ optional separate Hause 1..end-of-month attendance range)
+  const loadRecapRange = useCallback(async (start: string, end: string, hauseAttRange?: { start: string; end: string }) => {
     setMonthLoading(true)
     const isoStart = wibDayToISOStart(start)
     const isoEnd = wibDayToISOEnd(end)
-    const [{ data: txD }, { data: expD }, { data: attD }, { data: crewD }] = await Promise.all([
+    const hausePromise = hauseAttRange
+      ? supabase
+          .from('attendance')
+          .select('*')
+          .gte('clock_in', wibDayToISOStart(hauseAttRange.start))
+          .lte('clock_in', wibDayToISOEnd(hauseAttRange.end))
+          .order('clock_in', { ascending: false })
+      : null
+
+    const [{ data: txD }, { data: expD }, { data: attD }, { data: crewD }, hauseRes] = await Promise.all([
       supabase.from('transactions').select('*').gte('created_at', isoStart).lte('created_at', isoEnd).order('created_at', { ascending: false }),
       supabase.from('expenses').select('*').gte('tanggal', start).lte('tanggal', end).order('tanggal', { ascending: false }),
       supabase.from('attendance').select('*').gte('clock_in', isoStart).lte('clock_in', isoEnd).order('clock_in', { ascending: false }),
       supabase.from('crew').select('*').eq('is_active', true).order('nama'),
+      hausePromise ?? Promise.resolve({ data: null }),
     ])
     setMonthTx((txD ?? []) as Transaction[])
-    setMonthExp((expD ?? []) as Expense[])
-    setMonthAtt((attD ?? []) as Attendance[])
+    setMonthExp(((expD ?? []) as Expense[]).filter(e => !isCafeExpense(e)))
+    const studioAttRows = (attD ?? []) as Attendance[]
+    setMonthAtt(studioAttRows)
+    setMonthHauseAtt(hauseAttRange ? ((hauseRes?.data ?? []) as Attendance[]) : studioAttRows)
     const seenCrew = new Set<string>()
     const uniqueCrews = ((crewD ?? []) as Crew[]).filter(c => {
       const key = c.nama.trim().toLowerCase()
@@ -543,14 +608,17 @@ export default function App() {
     setMonthLoaded(true)
   }, [])
 
-  // Monthly wrapper: 26th prev → 25th current (billing cycle)
+  // Monthly wrapper: Studio = 26th prev → 25th current | Méra Hause = 1st → last day of current month
   const loadMonthData = useCallback(async (ym: string) => {
     const [year, month] = ym.split('-').map(Number)
     const prevYear = month === 1 ? year - 1 : year
     const prevMonth = month === 1 ? 12 : month - 1
-    const start = `${prevYear}-${String(prevMonth).padStart(2, '0')}-26`
-    const end = `${year}-${String(month).padStart(2, '0')}-25`
-    await loadRecapRange(start, end)
+    const studioStart = `${prevYear}-${String(prevMonth).padStart(2, '0')}-26`
+    const studioEnd = `${year}-${String(month).padStart(2, '0')}-25`
+    const lastDay = new Date(year, month, 0).getDate()
+    const hauseStart = `${year}-${String(month).padStart(2, '0')}-01`
+    const hauseEnd = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
+    await loadRecapRange(studioStart, studioEnd, { start: hauseStart, end: hauseEnd })
   }, [loadRecapRange])
 
   // Load monthly recap data via effect (never during render; respects custom mode)
@@ -1272,7 +1340,7 @@ export default function App() {
   const handleCrewLogin = () => {
     setRole('crew')
     localStorage.setItem('mera_pos_role', 'crew')
-    setView('schedule')
+    setView(isHauseSubdomain ? 'cafe_pos' : 'schedule')
     setShowCrewAttendanceOverlay(true)
   }
 
@@ -1287,7 +1355,7 @@ export default function App() {
     if (hash === expectedHash) {
       setRole('owner')
       localStorage.setItem('mera_pos_role', 'owner')
-      setView('schedule')
+      setView(isHauseSubdomain ? 'cafe_pos' : 'schedule')
       setOwnerPinError('')
       setShowOwnerPinPad(false)
       setOwnerPinInput('')
@@ -1314,7 +1382,7 @@ export default function App() {
         if (hash === expectedHash) {
           setRole('owner')
           localStorage.setItem('mera_pos_role', 'owner')
-          setView('schedule')
+          setView(isHauseSubdomain ? 'cafe_pos' : 'schedule')
           setOwnerPinError('')
           setShowOwnerPinPad(false)
           setOwnerPinInput('')
@@ -1386,7 +1454,7 @@ export default function App() {
     setOwnerPinError('')
     setShowOwnerPinPad(false)
     setShowCrewAttendanceOverlay(false)
-    setView('schedule')
+    setView(isHauseSubdomain ? 'cafe_pos' : 'schedule')
   }
 
   // Fetch products once on mount (static data)
@@ -1403,13 +1471,31 @@ export default function App() {
 
   useEffect(() => {
     let mounted = true
+    let debounceTimer: number | null = null
+    let lastLoadAt = 0
 
     const load = async () => {
+      lastLoadAt = Date.now()
       const day = todayKey()
-      const [wkStart, wkEnd] = weekRange()
-
       const isoStart = wibDayToISOStart(day)
       const isoEnd = wibDayToISOEnd(day)
+
+      // On hause.meraselfstudio.com, App only needs today's attendance (for clock-in gate);
+      // CafePosView / CafeExpensesView / CafeStockOpnameView manage their own cafe tables.
+      if (isHauseSubdomain) {
+        const { data: attData } = await supabase
+          .from('attendance')
+          .select('*')
+          .gte('clock_in', isoStart)
+          .lte('clock_in', isoEnd)
+          .order('clock_in', { ascending: false })
+        if (!mounted) return
+        setAttendance((attData ?? []) as Attendance[])
+        setLoading(false)
+        return
+      }
+
+      const [wkStart, wkEnd] = weekRange()
 
       const [{ data: regData }, { data: txData }, { data: attData }, { data: expData }, { data: weekRegData }] = await Promise.all([
         supabase.from('registrations').select('*').or(`preferred_date.eq.${day},created_at.gte.${isoStart}`).order('created_at', { ascending: false }),
@@ -1465,25 +1551,40 @@ export default function App() {
       setWeekRegistrations((weekRegData ?? []) as Registration[])
       setTransactions(txList)
       setAttendance((attData ?? []) as Attendance[])
-      setExpenses((expData ?? []) as Expense[])
+      setExpenses(((expData ?? []) as Expense[]).filter(e => !isCafeExpense(e)))
       setLoading(false)
     }
 
-    load()
+    const scheduleLoad = () => {
+      if (!mounted) return
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer)
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = null
+        if (mounted) void load()
+      }, 500)
+    }
 
-    // 1. Instant Realtime synchronization on database changes
-    const channel = supabase
-      .channel('pos-reset-dashboard')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'registrations' }, () => { if (mounted) load() })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions' }, () => { if (mounted) load() })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance' }, () => { if (mounted) load() })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'expenses' }, () => { if (mounted) load() })
-      .subscribe()
+    void load()
 
-    // 2. Refresh immediately when window/tab is focused/visible
+    // 1. Instant Realtime synchronization (single channel per mount, debounced to prevent burst refetches)
+    const channelName = `pos-dashboard-${isHauseSubdomain ? 'hause' : 'studio'}-${Math.random().toString(36).slice(2, 8)}`
+    let channelBuilder = supabase
+      .channel(channelName)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance' }, scheduleLoad)
+
+    if (!isHauseSubdomain) {
+      channelBuilder = channelBuilder
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'registrations' }, scheduleLoad)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions' }, scheduleLoad)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'expenses' }, scheduleLoad)
+    }
+
+    const channel = channelBuilder.subscribe()
+
+    // 2. Refresh when tab returns to foreground (throttled with 30s cooldown)
     const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible' && mounted) {
-        load()
+      if (document.visibilityState === 'visible' && mounted && Date.now() - lastLoadAt > 30_000) {
+        void load()
       }
     }
     document.addEventListener('visibilitychange', onVisibilityChange)
@@ -1491,12 +1592,13 @@ export default function App() {
     // 3. Relaxed fallback polling (every 5 minutes, only if tab is active)
     const fallbackId = window.setInterval(() => {
       if (document.visibilityState === 'visible' && mounted) {
-        load()
+        void load()
       }
     }, 5 * 60 * 1000)
 
     return () => {
       mounted = false
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer)
       window.clearInterval(fallbackId)
       document.removeEventListener('visibilitychange', onVisibilityChange)
       void supabase.removeChannel(channel)
@@ -1532,15 +1634,22 @@ export default function App() {
   const expenseTotal = expenses.reduce((sum, e) => sum + e.jumlah, 0)
   const expenseCash = expenses.filter(e => (e.metode_bayar ?? 'CASH') === 'CASH').reduce((s, e) => s + e.jumlah, 0)
   const expenseQris = expenses.filter(e => e.metode_bayar === 'QRIS').reduce((s, e) => s + e.jumlah, 0)
-  const navItems = role === 'owner' ? ownerNavItems : isActiveCafeCrew ? cafeCrewNavItems : crewNavItems
+  const navItems = isHauseSubdomain
+    ? role === 'owner'
+      ? cafeOwnerNavItems
+      : cafeCrewNavItems
+    : role === 'owner'
+    ? ownerNavItems
+    : crewNavItems
 
   if (!role) {
     return (
       <div
+        className={isHauseSubdomain ? 'hause-warm-shell' : undefined}
         style={{
           minHeight: '100vh',
-          background: 'var(--mera-bg)',
-          color: 'var(--mera-text-primary)',
+          background: isHauseSubdomain ? '#F6F1EA' : 'var(--mera-bg)',
+          color: isHauseSubdomain ? '#261815' : 'var(--mera-text-primary)',
           display: 'grid',
           placeItems: 'center',
           padding: 20,
@@ -1548,9 +1657,21 @@ export default function App() {
       >
         <div style={{ width: 'min(420px, 100%)', display: 'grid', gap: 14 }}>
           <div style={{ textAlign: 'center', marginBottom: 4 }}>
-            <img src="/mera-logo-white.png" alt="Méra" style={{ height: 40, marginBottom: 10 }} />
-            <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', letterSpacing: '0.12em', textTransform: 'uppercase', fontWeight: 600 }}>
-              {isHauseSubdomain ? 'Méra Hause POS' : 'Operating System'}
+            <img
+              src={isHauseSubdomain ? '/mera%20hause%20logo.png' : '/mera-logo-white.png'}
+              alt={isHauseSubdomain ? 'Méra Hause' : 'Méra'}
+              style={{ height: isHauseSubdomain ? 46 : 40, marginBottom: 10, objectFit: 'contain' }}
+            />
+            <p
+              style={{
+                fontSize: 11,
+                color: isHauseSubdomain ? '#75615A' : 'rgba(255,255,255,0.3)',
+                letterSpacing: '0.12em',
+                textTransform: 'uppercase',
+                fontWeight: 700,
+              }}
+            >
+              {isHauseSubdomain ? 'Cafe & Operational POS' : 'Operating System'}
             </p>
           </div>
 
@@ -1566,6 +1687,7 @@ export default function App() {
                   fontWeight: 700,
                   fontSize: 16,
                   padding: '14px 16px',
+                  cursor: 'pointer',
                 }}
               >
                 Crew
@@ -1577,13 +1699,14 @@ export default function App() {
                   setOwnerPinInput('')
                 }}
                 style={{
-                  border: '1px solid rgba(139,26,26,0.4)',
+                  border: isHauseSubdomain ? '1.5px solid #D6C9B8' : '1px solid rgba(139,26,26,0.4)',
                   borderRadius: 14,
-                  background: 'rgba(139,26,26,0.12)',
-                  color: '#fff',
+                  background: isHauseSubdomain ? '#FFFFFF' : 'rgba(139,26,26,0.12)',
+                  color: isHauseSubdomain ? '#261815' : '#fff',
                   fontWeight: 700,
                   fontSize: 16,
                   padding: '14px 16px',
+                  cursor: 'pointer',
                 }}
               >
                 Owner
@@ -1796,6 +1919,11 @@ export default function App() {
     schedule: { title: 'Schedule', sub: '' },
     booking: { title: 'Point Of Sales', sub: '' },
     cafe_pos: { title: 'POS Méra Hause', sub: 'Cafe & Refreshment' },
+    recipes: { title: 'Buku Resep & SOP', sub: 'Bar, Kitchen & Baking' },
+    stock_opname: { title: 'Stock Opname', sub: 'Stok Bahan Baku & Mutasi' },
+    cafe_expenses: { title: 'Rekap & Expenses', sub: 'Closing Kasir & Pengeluaran' },
+    cafe_finance: { title: 'Finance Méra Hause', sub: 'Laporan Owner' },
+    settings: { title: 'Setting', sub: 'Printer, Struk & Akun' },
     members: { title: 'Member Management', sub: '' },
     finance: { title: 'Finance', sub: '' },
     attendance: { title: 'Attendance', sub: '' },
@@ -1803,7 +1931,7 @@ export default function App() {
 
   return (
     <div
-      className="pos-app-shell"
+      className={isHauseSubdomain ? 'pos-app-shell hause-warm-shell' : 'pos-app-shell'}
       data-theme={theme}
       style={{ fontFamily: 'var(--mera-font)' }}
     >
@@ -1813,26 +1941,37 @@ export default function App() {
           {/* Brand */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 6px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div
-                style={{
-                  width: 34,
-                  height: 34,
-                  borderRadius: 11,
-                  background: 'linear-gradient(135deg, #622128 0%, #8E2C37 100%)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  boxShadow: '0 6px 16px rgba(98,33,40,0.35)',
-                  flexShrink: 0,
-                }}
-              >
-                <img src="/mera-icon-white.png" alt="Méra" style={{ height: 18, objectFit: 'contain' }} />
-              </div>
-              <div>
-                <div style={{ fontSize: 14, fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--mera-text-primary)', lineHeight: 1.15 }}>
-                  {isHauseSubdomain ? 'Méra Hause' : 'Méra OS'}
-                </div>
-              </div>
+              {isHauseSubdomain ? (
+                <img
+                  src="/mera%20hause%20logo.png"
+                  alt="Méra Hause"
+                  className="hause-logo-img"
+                  style={{ height: 28, width: 'auto', objectFit: 'contain', display: 'block' }}
+                />
+              ) : (
+                <>
+                  <div
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: 11,
+                      background: 'linear-gradient(135deg, #622128 0%, #8E2C37 100%)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      boxShadow: '0 6px 16px rgba(98,33,40,0.35)',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <img src="/mera-icon-white.png" alt="Méra" style={{ height: 18, objectFit: 'contain' }} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 14, fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--mera-text-primary)', lineHeight: 1.15 }}>
+                      Méra OS
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
             <span
               style={{
@@ -1887,85 +2026,109 @@ export default function App() {
               {new Date().toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' })}
             </div>
           </div>
-          <button
-            onClick={handleLogout}
-            title="Keluar"
-            style={{
-              border: '1px solid var(--mera-border)',
-              borderRadius: 10,
-              background: 'var(--mera-surface)',
-              color: 'var(--mera-text-secondary)',
-              padding: 7,
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: 'pointer',
-            }}
-          >
-            <LogOut size={14} />
-          </button>
-        </div>
-      </aside>
-
-      {/* ─── Main Workspace (Floating Top Bar + Content) ─── */}
-      <div className="pos-workspace">
-        <header className="pos-topbar">
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 16, fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--mera-text-primary)', lineHeight: 1.2 }}>
-              {viewMeta[view].title}
-            </div>
-            <div className="pos-header-date" style={{ fontSize: 11, color: 'var(--mera-text-secondary)', marginTop: 1 }}>
-              {viewMeta[view].sub}
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-            <span
-              className="pos-header-date"
-              style={{
-                fontSize: 12,
-                fontWeight: 600,
-                color: 'var(--mera-text-secondary)',
-                padding: '6px 11px',
-                borderRadius: 999,
-                background: 'var(--mera-surface-raised)',
-                border: '1px solid var(--mera-border)',
-              }}
-            >
-              {new Date().toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' })}
-            </span>
-
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <button
               type="button"
-              className="pos-theme-btn"
               onClick={toggleTheme}
               title={theme === 'dark' ? 'Ganti ke Light Mode' : 'Ganti ke Dark Mode'}
+              style={{
+                border: '1px solid var(--mera-border)',
+                borderRadius: 10,
+                background: 'var(--mera-surface)',
+                color: 'var(--mera-text-secondary)',
+                padding: 7,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+              }}
             >
               {theme === 'dark' ? <Sun size={14} color="#F5D08A" /> : <Moon size={14} color="#622128" />}
-              <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
             </button>
-
             <button
               onClick={handleLogout}
               title="Keluar"
               style={{
                 border: '1px solid var(--mera-border)',
-                borderRadius: 999,
-                background: 'var(--mera-surface-raised)',
+                borderRadius: 10,
+                background: 'var(--mera-surface)',
                 color: 'var(--mera-text-secondary)',
-                padding: '7px 10px',
+                padding: 7,
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: 5,
-                fontSize: 12,
-                fontWeight: 600,
+                justifyContent: 'center',
                 cursor: 'pointer',
               }}
             >
-              <LogOut size={13} />
+              <LogOut size={14} />
             </button>
           </div>
-        </header>
+        </div>
+      </aside>
+
+      {/* ─── Main Workspace (Floating Top Bar + Content) ─── */}
+      <div className="pos-workspace">
+        {!(isHauseSubdomain && (view === 'cafe_pos' || view === 'recipes' || view === 'stock_opname' || view === 'cafe_expenses' || view === 'cafe_finance' || view === 'settings')) && (
+          <header className="pos-topbar">
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 16, fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--mera-text-primary)', lineHeight: 1.2 }}>
+                {viewMeta[view].title}
+              </div>
+              <div className="pos-header-date" style={{ fontSize: 11, color: 'var(--mera-text-secondary)', marginTop: 1 }}>
+                {viewMeta[view].sub}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+              <span
+                className="pos-header-date"
+                style={{
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: 'var(--mera-text-secondary)',
+                  padding: '6px 11px',
+                  borderRadius: 999,
+                  background: 'var(--mera-surface-raised)',
+                  border: '1px solid var(--mera-border)',
+                }}
+              >
+                {new Date().toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' })}
+              </span>
+
+              {!isHauseSubdomain && (
+                <button
+                  type="button"
+                  className="pos-theme-btn"
+                  onClick={toggleTheme}
+                  title={theme === 'dark' ? 'Ganti ke Light Mode' : 'Ganti ke Dark Mode'}
+                >
+                  {theme === 'dark' ? <Sun size={14} color="#F5D08A" /> : <Moon size={14} color="#622128" />}
+                  <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+                </button>
+              )}
+
+              <button
+                onClick={handleLogout}
+                title="Keluar"
+                style={{
+                  border: '1px solid var(--mera-border)',
+                  borderRadius: 999,
+                  background: 'var(--mera-surface-raised)',
+                  color: 'var(--mera-text-secondary)',
+                  padding: '7px 10px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                <LogOut size={13} />
+              </button>
+            </div>
+          </header>
+        )}
 
         {/* ─── Main content ────────────────────────────── */}
         <main className="pos-main" style={{ WebkitOverflowScrolling: 'touch' }}>
@@ -3670,7 +3833,7 @@ export default function App() {
               })()}
 
               {/* ═══════════════════════════════════════════════ */}
-              {/* 4. FINANCE — Unified Today & Period Recap       */}
+              {/* 4. FINANCE — Clean Today & Period Recap         */}
               {/* ═══════════════════════════════════════════════ */}
               {view === 'finance' && (() => {
                 const { cash: cashTotal, qris: qrisTotal } = calcMethodTotals(txPaid)
@@ -3688,6 +3851,7 @@ export default function App() {
                 const mExpTotal = monthExp.reduce((s, e) => s + e.jumlah, 0)
                 const mNet = mGross - mDiscount
                 const mProfit = mNet - mExpTotal
+                const mMargin = mNet > 0 ? Math.round((mProfit / mNet) * 100) : 0
                 const { cash: mCash, qris: mQris } = calcMethodTotals(monthPaid)
 
                 const dailyMap = new Map<string, { revenue: number; tx: number; expense: number }>()
@@ -3706,20 +3870,6 @@ export default function App() {
                 }
                 const dailyRows = [...dailyMap.entries()].sort((a, b) => b[0].localeCompare(a[0]))
                 const maxDailyRev = Math.max(...dailyRows.map(([, v]) => v.revenue), 1)
-
-                const payrollRows = crewList.map(c => {
-                  const crewAtt = monthAtt.filter(a => a.crew_id === c.id)
-                  const shifts = crewAtt.length
-                  const totalBase = crewAtt.reduce((s, a) => s + a.base_rate, 0)
-                  const totalPenalty = crewAtt.reduce((s, a) => s + a.penalty_amount, 0)
-                  const totalBonus = crewAtt.reduce((s, a) => s + a.bonus_amount, 0)
-                  const totalLate = crewAtt.reduce((s, a) => s + a.late_minutes, 0)
-                  const net = c.status_gaji === 'INTERN' ? 0 : totalBase - totalPenalty + totalBonus
-                  return { crew: c, shifts, totalBase, totalPenalty, totalBonus, totalLate, net }
-                }).filter(r => r.shifts > 0).sort((a, b) => b.net - a.net)
-
-                const totalPayroll = payrollRows.reduce((s, r) => s + r.net, 0)
-                const netAfterPayroll = mProfit - totalPayroll
 
                 const expByCat = new Map<string, number>()
                 for (const e of monthExp) {
@@ -3749,7 +3899,7 @@ export default function App() {
                     const next = weekOffset + delta
                     setWeekOffset(next)
                     const wr = getWeekRange(next)
-                    setMonthTx([]); setMonthExp([]); setMonthAtt([])
+                    setMonthTx([]); setMonthExp([]); setMonthAtt([]); setMonthHauseAtt([])
                     setMonthLoaded(false)
                     loadRecapRange(wr.start, wr.end)
                     return
@@ -3758,7 +3908,7 @@ export default function App() {
                   const d = new Date(y, m - 1 + delta, 1)
                   const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
                   setMonthKey(key)
-                  setMonthTx([]); setMonthExp([]); setMonthAtt([])
+                  setMonthTx([]); setMonthExp([]); setMonthAtt([]); setMonthHauseAtt([])
                   setMonthLoaded(false)
                   loadMonthData(key)
                 }
@@ -3770,13 +3920,6 @@ export default function App() {
                   loadRecapRange(customStart, customEnd)
                 }
 
-                const finRow = (label: string, value: string, color?: string) => (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid var(--mera-border)' }}>
-                    <span style={{ fontSize: 13, color: 'var(--mera-text-secondary)' }}>{label}</span>
-                    <span style={{ fontSize: 14, fontWeight: 700, color: color ?? 'var(--mera-text-primary)' }}>{value}</span>
-                  </div>
-                )
-
                 const inputStyle: React.CSSProperties = {
                   border: '1px solid var(--mera-border)',
                   borderRadius: 10,
@@ -3787,30 +3930,33 @@ export default function App() {
                   outline: 'none',
                 }
 
+                const cardStyle: React.CSSProperties = {
+                  background: 'var(--mera-surface)',
+                  border: '1px solid var(--mera-border)',
+                  borderRadius: 16,
+                  boxShadow: 'var(--mera-shadow-sm)',
+                }
+
                 return (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                    {/* ── Top Finance Bar: Today vs Rekap & Payroll + Period Controls ── */}
+                    {/* ── Top Finance Bar ── */}
                     <div
                       style={{
-                        background: 'var(--mera-surface)',
-                        border: '1px solid var(--mera-border)',
-                        borderRadius: 20,
-                        padding: '12px 16px',
-                        boxShadow: 'var(--mera-shadow-sm)',
+                        ...cardStyle,
+                        padding: '10px 14px',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         flexWrap: 'wrap',
-                        gap: 12,
+                        gap: 10,
                       }}
                     >
-                      {/* Sub-tab switch */}
                       <div
                         style={{
                           display: 'inline-flex',
                           background: 'var(--mera-surface-raised)',
                           border: '1px solid var(--mera-border)',
-                          borderRadius: 12,
+                          borderRadius: 11,
                           padding: 3,
                           gap: 3,
                         }}
@@ -3820,8 +3966,8 @@ export default function App() {
                           onClick={() => setFinanceTab('today')}
                           style={{
                             border: 'none',
-                            borderRadius: 9,
-                            padding: '7px 16px',
+                            borderRadius: 8,
+                            padding: '6px 14px',
                             fontSize: 12,
                             fontWeight: 700,
                             cursor: 'pointer',
@@ -3837,8 +3983,8 @@ export default function App() {
                             onClick={() => setFinanceTab('period')}
                             style={{
                               border: 'none',
-                              borderRadius: 9,
-                              padding: '7px 16px',
+                              borderRadius: 8,
+                              padding: '6px 14px',
                               fontSize: 12,
                               fontWeight: 700,
                               cursor: 'pointer',
@@ -3846,22 +3992,18 @@ export default function App() {
                               color: activeFinanceTab === 'period' ? '#FFF' : 'var(--mera-text-secondary)',
                             }}
                           >
-                            Rekap &amp; Payroll
+                            Rekap Periode
                           </button>
                         )}
                       </div>
 
-                      {/* Right side controls */}
                       {activeFinanceTab === 'today' ? (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12, color: 'var(--mera-text-secondary)' }}>
-                          <span>{txPaid.length} transaksi lunas</span>
-                          <span>·</span>
-                          <span>{attendance.filter(a => a.status === 'ACTIVE').length} kru aktif</span>
-                        </div>
+                        <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--mera-text-secondary)' }}>
+                          {txPaid.length} transaksi lunas
+                        </span>
                       ) : (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                          {/* Period mode pills */}
-                          <div style={{ display: 'inline-flex', gap: 4, background: 'var(--mera-surface-raised)', padding: 3, borderRadius: 10, border: '1px solid var(--mera-border)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <div style={{ display: 'inline-flex', gap: 3, background: 'var(--mera-surface-raised)', padding: 3, borderRadius: 10, border: '1px solid var(--mera-border)' }}>
                             {(['monthly', 'weekly', 'custom'] as const).map(mode => (
                               <button
                                 key={mode}
@@ -3880,8 +4022,8 @@ export default function App() {
                                 style={{
                                   border: 'none',
                                   borderRadius: 7,
-                                  padding: '5px 11px',
-                                  fontSize: 11,
+                                  padding: '5px 10px',
+                                  fontSize: 11.5,
                                   fontWeight: 700,
                                   cursor: 'pointer',
                                   background: recapMode === mode ? 'var(--mera-accent)' : 'transparent',
@@ -3893,23 +4035,22 @@ export default function App() {
                             ))}
                           </div>
 
-                          {/* Date navigator */}
                           {recapMode !== 'custom' ? (
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                               <button
                                 type="button"
                                 onClick={() => changeMonth(-1)}
-                                style={{ border: '1px solid var(--mera-border)', background: 'var(--mera-surface-raised)', borderRadius: 9, padding: '6px 9px', color: 'var(--mera-text-primary)', cursor: 'pointer', display: 'inline-flex' }}
+                                style={{ border: '1px solid var(--mera-border)', background: 'var(--mera-surface-raised)', borderRadius: 9, padding: '6px 8px', color: 'var(--mera-text-primary)', cursor: 'pointer', display: 'inline-flex' }}
                               >
                                 <ChevronLeft size={14} />
                               </button>
-                              <span style={{ fontSize: 13, fontWeight: 800, minWidth: 168, textAlign: 'center', color: 'var(--mera-text-primary)' }}>
+                              <span style={{ fontSize: 12.5, fontWeight: 700, minWidth: 160, textAlign: 'center', color: 'var(--mera-text-primary)' }}>
                                 {monthLabel}
                               </span>
                               <button
                                 type="button"
                                 onClick={() => changeMonth(1)}
-                                style={{ border: '1px solid var(--mera-border)', background: 'var(--mera-surface-raised)', borderRadius: 9, padding: '6px 9px', color: 'var(--mera-text-primary)', cursor: 'pointer', display: 'inline-flex' }}
+                                style={{ border: '1px solid var(--mera-border)', background: 'var(--mera-surface-raised)', borderRadius: 9, padding: '6px 8px', color: 'var(--mera-text-primary)', cursor: 'pointer', display: 'inline-flex' }}
                               >
                                 <ChevronRight size={14} />
                               </button>
@@ -3936,109 +4077,93 @@ export default function App() {
                     {/* ══════════ SUB-TAB A: HARI INI ══════════ */}
                     {activeFinanceTab === 'today' && (
                       <>
-                        {/* 4 Hero Metric Cards */}
+                        {/* 4 Clean Summary Cards */}
                         <div className="gc-kpi-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12 }}>
                           {[
                             {
-                              label: 'Net Revenue Hari Ini',
+                              label: 'Pemasukan Bersih',
                               value: fmtRp(netRevenue),
-                              sub: `Gross ${fmtRp(omzet)} · Diskon −${fmtRp(discountTotal)}`,
+                              sub: discountTotal > 0 ? `Omzet ${fmtRp(omzet)} · Diskon −${fmtRp(discountTotal)}` : `Dari ${txPaid.length} transaksi lunas`,
                               accent: 'var(--mera-text-primary)',
                             },
                             {
-                              label: 'Sisa Kas Tunai di Laci',
+                              label: 'Sisa Kas di Laci',
                               value: fmtRp(cashDrawer),
-                              sub: `Cash In ${fmtRp(cashTotal)} · Exp Cash −${fmtRp(expenseCash)}`,
+                              sub: `Tunai ${fmtRp(cashTotal)}${expenseCash > 0 ? ` − Keluar ${fmtRp(expenseCash)}` : ''}`,
                               accent: '#10B981',
                               highlight: true,
                             },
                             {
-                              label: 'QRIS / Transfer Masuk',
+                              label: 'QRIS / Transfer',
                               value: fmtRp(qrisTotal),
-                              sub: `Exp QRIS −${fmtRp(expenseQris)}`,
+                              sub: expenseQris > 0 ? `Keluar QRIS −${fmtRp(expenseQris)}` : 'Masuk rekening',
                               accent: '#3B82F6',
                             },
                             {
-                              label: 'Net Profit Hari Ini',
+                              label: 'Laba Bersih',
                               value: fmtRp(profit),
-                              sub: `Total Pengeluaran −${fmtRp(expenseTotal)}`,
+                              sub: expenseTotal > 0 ? `Pengeluaran −${fmtRp(expenseTotal)}` : 'Belum ada pengeluaran',
                               accent: profit >= 0 ? '#10B981' : '#EF4444',
                             },
                           ].map(k => (
                             <div
                               key={k.label}
                               style={{
-                                background: k.highlight ? 'rgba(16,185,129,0.1)' : 'var(--mera-surface)',
-                                border: `1px solid ${k.highlight ? 'rgba(16,185,129,0.35)' : 'var(--mera-border)'}`,
-                                borderRadius: 18,
-                                padding: '15px 16px',
-                                boxShadow: 'var(--mera-shadow-sm)',
+                                ...cardStyle,
+                                background: k.highlight ? 'rgba(16,185,129,0.08)' : 'var(--mera-surface)',
+                                borderColor: k.highlight ? 'rgba(16,185,129,0.3)' : 'var(--mera-border)',
+                                padding: '14px 16px',
                               }}
                             >
-                              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--mera-text-secondary)' }}>{k.label}</div>
-                              <div style={{ fontSize: 22, fontWeight: 800, color: k.accent, marginTop: 4, letterSpacing: '-0.02em' }}>{k.value}</div>
-                              <div style={{ fontSize: 11, color: 'var(--mera-text-tertiary)', marginTop: 4 }}>{k.sub}</div>
+                              <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--mera-text-secondary)' }}>{k.label}</div>
+                              <div style={{ fontSize: 22, fontWeight: 800, color: k.accent, marginTop: 6, letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums' }}>{k.value}</div>
+                              <div style={{ fontSize: 11.5, color: 'var(--mera-text-tertiary)', marginTop: 4 }}>{k.sub}</div>
                             </div>
                           ))}
                         </div>
 
-                        {/* 3-Column Bento: Cash Register | Paid Transactions | Expenses */}
-                        <div className="gc-finance-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 14 }}>
-                          {/* Cash Register */}
-                          <section style={{ background: 'var(--mera-surface)', border: '1px solid var(--mera-border)', borderRadius: 20, padding: '16px 18px', boxShadow: 'var(--mera-shadow-sm)' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-                              <Banknote size={16} color="#10B981" />
-                              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>Laci Kas &amp; Pembayaran</h3>
-                            </div>
-                            {finRow('Cash In (Pemasukan Tunai)', fmtRp(cashTotal))}
-                            {finRow('Exp Cash Out', `−${fmtRp(expenseCash)}`, expenseCash > 0 ? '#D97706' : undefined)}
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 14px', background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(16,185,129,0.3)', borderRadius: 12, margin: '10px 0' }}>
-                              <span style={{ fontSize: 13, fontWeight: 700, color: '#10B981' }}>💵 Sisa Kas Laci</span>
-                              <span style={{ fontSize: 17, fontWeight: 800, color: '#10B981' }}>{fmtRp(cashDrawer)}</span>
-                            </div>
-                            {finRow('QRIS / Transfer In', fmtRp(qrisTotal), '#3B82F6')}
-                            {finRow('Exp QRIS Out', `−${fmtRp(expenseQris)}`, expenseQris > 0 ? '#3B82F6' : undefined)}
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 12 }}>
-                              <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--mera-text-secondary)' }}>Total Gross Paid</span>
-                              <span style={{ fontSize: 16, fontWeight: 800 }}>{fmtRp(omzet)}</span>
-                            </div>
-                          </section>
-
+                        {/* 2-Column Clean Layout: Transaksi Lunas | Pengeluaran */}
+                        <div className="gc-monthly-main-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
                           {/* Paid Transactions Today */}
-                          <section style={{ background: 'var(--mera-surface)', border: '1px solid var(--mera-border)', borderRadius: 20, overflow: 'hidden', boxShadow: 'var(--mera-shadow-sm)', display: 'flex', flexDirection: 'column' }}>
-                            <div style={{ padding: '14px 16px', background: 'var(--mera-surface-raised)', borderBottom: '1px solid var(--mera-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                          <section style={{ ...cardStyle, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                            <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--mera-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                <Receipt size={16} color="var(--mera-gold)" />
-                                <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>Transaksi Lunas</h3>
+                                <Receipt size={15} color="var(--mera-text-secondary)" />
+                                <h3 style={{ margin: 0, fontSize: 14, fontWeight: 800 }}>Transaksi Lunas</h3>
+                                <span style={{ fontSize: 11, fontWeight: 700, padding: '1px 8px', borderRadius: 999, background: 'var(--mera-surface-raised)', color: 'var(--mera-text-secondary)' }}>
+                                  {txPaid.length}
+                                </span>
                               </div>
-                              <span style={{ fontSize: 11, fontWeight: 800, padding: '2px 9px', borderRadius: 999, background: 'var(--mera-surface)', border: '1px solid var(--mera-border)', color: 'var(--mera-text-secondary)' }}>
-                                {txPaid.length}
+                              <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--mera-text-primary)', fontVariantNumeric: 'tabular-nums' }}>
+                                {fmtRp(omzet)}
                               </span>
                             </div>
-                            <div style={{ overflowY: 'auto', maxHeight: 420 }}>
+                            <div style={{ overflowY: 'auto', maxHeight: 440 }}>
                               {txPaid.length === 0 ? (
-                                <p style={{ padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--mera-text-tertiary)' }}>Belum ada transaksi lunas hari ini.</p>
+                                <p style={{ padding: 32, textAlign: 'center', fontSize: 13, color: 'var(--mera-text-tertiary)', margin: 0 }}>
+                                  Belum ada transaksi lunas hari ini.
+                                </p>
                               ) : (
                                 txPaid.map((t) => {
                                   const txReg = registrations.find(r => r.id === t.registration_id || r.session_id === t.session_id) ?? null
                                   const txItems = calcLineItems(txReg)
                                   return (
                                     <div key={t.id} style={{ padding: '11px 16px', borderBottom: '1px solid var(--mera-border)' }}>
-                                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
                                         <div style={{ minWidth: 0 }}>
                                           <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--mera-text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                             {txReg?.customer_name ?? t.session_id}
                                           </div>
-                                          <div style={{ fontSize: 11, color: 'var(--mera-text-secondary)', marginTop: 1 }}>
+                                          <div style={{ fontSize: 11.5, color: 'var(--mera-text-secondary)', marginTop: 2 }}>
                                             {fmtTime(t.created_at)} · <strong style={{ color: '#10B981' }}>{formatTxPaymentBadge(t)}</strong>
                                           </div>
                                         </div>
-                                        <span style={{ fontSize: 14, fontWeight: 800, flexShrink: 0 }}>{fmtRp(t.total_amount)}</span>
+                                        <span style={{ fontSize: 13.5, fontWeight: 800, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>{fmtRp(t.total_amount)}</span>
                                       </div>
                                       {txItems.length > 0 && (
                                         <div style={{ marginTop: 6, display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                                           {txItems.map((item, i) => (
-                                            <span key={i} style={{ fontSize: 10, padding: '2px 7px', borderRadius: 999, background: 'var(--mera-surface-raised)', border: '1px solid var(--mera-border)', color: 'var(--mera-text-secondary)', fontWeight: 600 }}>
+                                            <span key={i} style={{ fontSize: 10.5, padding: '2px 7px', borderRadius: 999, background: 'var(--mera-surface-raised)', color: 'var(--mera-text-secondary)', fontWeight: 600 }}>
                                               {item.label}
                                             </span>
                                           ))}
@@ -4052,21 +4177,29 @@ export default function App() {
                           </section>
 
                           {/* Today Expenses */}
-                          <section style={{ background: 'var(--mera-surface)', border: '1px solid var(--mera-border)', borderRadius: 20, overflow: 'hidden', boxShadow: 'var(--mera-shadow-sm)', display: 'flex', flexDirection: 'column' }}>
-                            <div style={{ padding: '14px 16px', background: 'var(--mera-surface-raised)', borderBottom: '1px solid var(--mera-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                          <section style={{ ...cardStyle, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                            <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--mera-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                <Banknote size={16} color="#D97706" />
-                                <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>Pengeluaran Hari Ini</h3>
+                                <Banknote size={15} color="#D97706" />
+                                <h3 style={{ margin: 0, fontSize: 14, fontWeight: 800 }}>Pengeluaran Hari Ini</h3>
                               </div>
-                              <span style={{ fontSize: 11, fontWeight: 800, padding: '2px 9px', borderRadius: 999, background: 'var(--mera-surface)', border: '1px solid var(--mera-border)', color: '#D97706' }}>
+                              <span style={{ fontSize: 13, fontWeight: 800, color: '#D97706', fontVariantNumeric: 'tabular-nums' }}>
                                 {fmtRp(expenseTotal)}
                               </span>
                             </div>
 
                             <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--mera-border)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                              <StudioExpenseScanner
+                                defaultDate={todayKey()}
+                                onSaved={(inserted) => {
+                                  const todayRows = inserted.filter((r) => r.tanggal === todayKey())
+                                  if (todayRows.length > 0) setExpenses((prev) => [...todayRows, ...prev])
+                                  setMonthExp((prev) => [...inserted, ...prev])
+                                }}
+                              />
                               <div style={{ display: 'flex', gap: 6 }}>
-                                <input type="text" placeholder="Keterangan item" value={expenseItem} onChange={e => setExpenseItem(e.target.value)} style={{ ...inputStyle, flex: 2 }} />
-                                <input type="number" placeholder="Harga" value={expensePrice} onChange={e => setExpensePrice(e.target.value)} style={{ ...inputStyle, flex: 1 }} />
+                                <input type="text" placeholder="Keterangan pengeluaran" value={expenseItem} onChange={e => setExpenseItem(e.target.value)} style={{ ...inputStyle, flex: 2 }} />
+                                <input type="number" placeholder="Nominal" value={expensePrice} onChange={e => setExpensePrice(e.target.value)} style={{ ...inputStyle, flex: 1 }} />
                               </div>
                               <div className="gc-expense-form-row" style={{ display: 'flex', gap: 6 }}>
                                 <select value={expenseCategory} onChange={e => setExpenseCategory(e.target.value)} style={{ ...inputStyle, flex: 1 }}>
@@ -4090,11 +4223,11 @@ export default function App() {
                                         fontSize: 11,
                                         fontWeight: 700,
                                         cursor: 'pointer',
-                                        background: expenseMetode === m ? (m === 'CASH' ? 'rgba(16,185,129,0.16)' : 'rgba(59,130,246,0.16)') : 'var(--mera-surface-raised)',
+                                        background: expenseMetode === m ? (m === 'CASH' ? 'rgba(16,185,129,0.14)' : 'rgba(59,130,246,0.14)') : 'var(--mera-surface-raised)',
                                         color: expenseMetode === m ? (m === 'CASH' ? '#10B981' : '#3B82F6') : 'var(--mera-text-secondary)',
                                       }}
                                     >
-                                      {m}
+                                      {m === 'CASH' ? 'Tunai' : 'QRIS'}
                                     </button>
                                   ))}
                                 </div>
@@ -4141,20 +4274,22 @@ export default function App() {
 
                             <div style={{ overflowY: 'auto', maxHeight: 330 }}>
                               {expenses.length === 0 ? (
-                                <p style={{ padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--mera-text-tertiary)' }}>Belum ada pengeluaran hari ini.</p>
+                                <p style={{ padding: 32, textAlign: 'center', fontSize: 13, color: 'var(--mera-text-tertiary)', margin: 0 }}>
+                                  Belum ada pengeluaran hari ini.
+                                </p>
                               ) : (
                                 expenses.map((e) => (
-                                  <div key={e.id} style={{ padding: '10px 16px', borderBottom: '1px solid var(--mera-border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                                  <div key={e.id} style={{ padding: '10px 16px', borderBottom: '1px solid var(--mera-border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
                                     <div>
                                       <div style={{ fontSize: 13, fontWeight: 700 }}>{e.keterangan}</div>
                                       <div style={{ fontSize: 11, color: 'var(--mera-text-secondary)', marginTop: 2 }}>
                                         {e.kategori}
-                                        <span style={{ marginLeft: 6, padding: '1px 6px', borderRadius: 999, fontSize: 10, fontWeight: 700, background: e.metode_bayar === 'QRIS' ? 'rgba(59,130,246,0.14)' : 'rgba(16,185,129,0.14)', color: e.metode_bayar === 'QRIS' ? '#3B82F6' : '#10B981' }}>
-                                          {e.metode_bayar ?? 'CASH'}
+                                        <span style={{ marginLeft: 6, padding: '1px 6px', borderRadius: 999, fontSize: 10, fontWeight: 700, background: e.metode_bayar === 'QRIS' ? 'rgba(59,130,246,0.12)' : 'rgba(16,185,129,0.12)', color: e.metode_bayar === 'QRIS' ? '#3B82F6' : '#10B981' }}>
+                                          {e.metode_bayar === 'QRIS' ? 'QRIS' : 'Tunai'}
                                         </span>
                                       </div>
                                     </div>
-                                    <span style={{ fontSize: 13, fontWeight: 800, color: '#D97706' }}>{fmtRp(e.jumlah)}</span>
+                                    <span style={{ fontSize: 13, fontWeight: 800, color: '#D97706', fontVariantNumeric: 'tabular-nums' }}>{fmtRp(e.jumlah)}</span>
                                   </div>
                                 ))
                               )}
@@ -4164,117 +4299,128 @@ export default function App() {
                       </>
                     )}
 
-                    {/* ══════════ SUB-TAB B: REKAP & PAYROLL (OWNER ONLY) ══════════ */}
+                    {/* ══════════ SUB-TAB B: REKAP PERIODE (OWNER ONLY) ══════════ */}
                     {activeFinanceTab === 'period' && (
                       monthLoading ? (
-                        <div style={{ padding: 48, textAlign: 'center', color: 'var(--mera-text-tertiary)', background: 'var(--mera-surface)', borderRadius: 20, border: '1px solid var(--mera-border)' }}>
+                        <div style={{ ...cardStyle, padding: 48, textAlign: 'center', color: 'var(--mera-text-tertiary)', fontSize: 13 }}>
                           Memuat rekap {monthLabel}…
                         </div>
                       ) : (
                         <>
-                          {/* 4 Executive Metric Cards */}
-                          <div className="gc-kpi-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12 }}>
+                          {/* 3 Clear Executive Summary Cards: Masuk · Keluar · Bersih */}
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
                             {[
                               {
-                                label: 'Net Revenue Periode',
+                                label: 'Pemasukan Bersih',
                                 value: fmtRp(mNet),
-                                sub: `Gross ${fmtRp(mGross)} · Diskon −${fmtRp(mDiscount)}`,
+                                sub: `Tunai ${fmtRp(mCash)} · QRIS ${fmtRp(mQris)}${mDiscount > 0 ? ` · Diskon −${fmtRp(mDiscount)}` : ''}`,
                                 accent: '#10B981',
                               },
                               {
                                 label: 'Total Pengeluaran',
                                 value: fmtRp(mExpTotal),
-                                sub: `Cash ${fmtRp(mExpCash)} · QRIS ${fmtRp(mExpQris)}`,
+                                sub: `Tunai ${fmtRp(mExpCash)} · QRIS ${fmtRp(mExpQris)}`,
                                 accent: '#D97706',
                               },
                               {
-                                label: 'Total Payroll Kru',
-                                value: fmtRp(totalPayroll),
-                                sub: `${payrollRows.length} kru tercatat shift`,
-                                accent: '#3B82F6',
-                              },
-                              {
-                                label: 'Profit Bersih (After Payroll)',
-                                value: fmtRp(netAfterPayroll),
-                                sub: `Cash ${fmtRp(mCash)} · QRIS/TF ${fmtRp(mQris)}`,
-                                accent: netAfterPayroll >= 0 ? '#10B981' : '#EF4444',
+                                label: 'Laba Bersih',
+                                value: fmtRp(mProfit),
+                                sub: `${monthPaid.length} transaksi · Margin ${mMargin}%`,
+                                accent: mProfit >= 0 ? '#10B981' : '#EF4444',
                                 highlight: true,
                               },
                             ].map(k => (
                               <div
                                 key={k.label}
                                 style={{
-                                  background: k.highlight ? (netAfterPayroll >= 0 ? 'rgba(16,185,129,0.1)' : 'rgba(239,68,68,0.1)') : 'var(--mera-surface)',
-                                  border: `1px solid ${k.highlight ? (netAfterPayroll >= 0 ? 'rgba(16,185,129,0.35)' : 'rgba(239,68,68,0.35)') : 'var(--mera-border)'}`,
-                                  borderRadius: 18,
-                                  padding: '15px 16px',
-                                  boxShadow: 'var(--mera-shadow-sm)',
+                                  ...cardStyle,
+                                  background: k.highlight ? (mProfit >= 0 ? 'rgba(16,185,129,0.08)' : 'rgba(239,68,68,0.08)') : 'var(--mera-surface)',
+                                  borderColor: k.highlight ? (mProfit >= 0 ? 'rgba(16,185,129,0.3)' : 'rgba(239,68,68,0.3)') : 'var(--mera-border)',
+                                  padding: '15px 17px',
                                 }}
                               >
-                                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--mera-text-secondary)' }}>{k.label}</div>
-                                <div style={{ fontSize: 22, fontWeight: 800, color: k.accent, marginTop: 4, letterSpacing: '-0.02em' }}>{k.value}</div>
-                                <div style={{ fontSize: 11, color: 'var(--mera-text-tertiary)', marginTop: 4 }}>{k.sub}</div>
+                                <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--mera-text-secondary)' }}>{k.label}</div>
+                                <div style={{ fontSize: 24, fontWeight: 800, color: k.accent, marginTop: 6, letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums' }}>{k.value}</div>
+                                <div style={{ fontSize: 11.5, color: 'var(--mera-text-tertiary)', marginTop: 4 }}>{k.sub}</div>
                               </div>
                             ))}
                           </div>
 
-                          {/* 2-Column Bento: Daily Revenue Chart | Period Expenses */}
+                          {/* 2-Column Clean Layout: Omzet Harian | Pengeluaran Periode */}
                           <div className="gc-monthly-main-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
                             {/* Daily Revenue */}
-                            <section style={{ background: 'var(--mera-surface)', border: '1px solid var(--mera-border)', borderRadius: 20, padding: '16px 18px', boxShadow: 'var(--mera-shadow-sm)' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                            <section style={{ ...cardStyle, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                              <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--mera-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                  <TrendingUp size={16} color="var(--mera-accent-bright)" />
-                                  <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>Omzet Harian ({monthPaid.length} tx)</h3>
+                                  <TrendingUp size={15} color="var(--mera-accent-bright)" />
+                                  <h3 style={{ margin: 0, fontSize: 14, fontWeight: 800 }}>Omzet Harian</h3>
+                                  <span style={{ fontSize: 11, fontWeight: 700, padding: '1px 8px', borderRadius: 999, background: 'var(--mera-surface-raised)', color: 'var(--mera-text-secondary)' }}>
+                                    {monthPaid.length} trx
+                                  </span>
                                 </div>
-                                <span style={{ fontSize: 11, color: 'var(--mera-text-secondary)' }}>
-                                  💵 {fmtRp(mCash)} · 📱 {fmtRp(mQris)}
+                                <span style={{ fontSize: 11.5, color: 'var(--mera-text-secondary)', fontVariantNumeric: 'tabular-nums' }}>
+                                  Tunai {fmtRp(mCash)} · QRIS {fmtRp(mQris)}
                                 </span>
                               </div>
-                              <div style={{ maxHeight: 360, overflowY: 'auto' }}>
+                              <div style={{ padding: '6px 16px 12px', maxHeight: 400, overflowY: 'auto' }}>
                                 {dailyRows.map(([day, v]) => (
-                                  <div key={day} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0', borderBottom: '1px solid var(--mera-border)' }}>
-                                    <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--mera-text-secondary)', width: 52, flexShrink: 0 }}>
+                                  <div key={day} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderBottom: '1px solid var(--mera-border)' }}>
+                                    <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--mera-text-secondary)', width: 58, flexShrink: 0 }}>
                                       {new Date(day + 'T00:00:00').toLocaleDateString('id-ID', { day: '2-digit', weekday: 'short' })}
                                     </span>
-                                    <div style={{ flex: 1, height: 18, background: 'var(--mera-surface-raised)', borderRadius: 6, overflow: 'hidden' }}>
-                                      <div style={{ height: '100%', width: `${(v.revenue / maxDailyRev) * 100}%`, background: 'linear-gradient(90deg, var(--mera-accent), var(--mera-accent-bright))', borderRadius: 6, transition: 'width 0.3s ease' }} />
+                                    <div style={{ flex: 1, height: 10, background: 'var(--mera-surface-raised)', borderRadius: 999, overflow: 'hidden' }}>
+                                      <div style={{ height: '100%', width: `${(v.revenue / maxDailyRev) * 100}%`, background: 'var(--mera-accent)', borderRadius: 999, transition: 'width 0.3s ease' }} />
                                     </div>
-                                    <span style={{ fontSize: 12, fontWeight: 700, width: 82, textAlign: 'right', flexShrink: 0 }}>{fmtRp(v.revenue)}</span>
-                                    <span style={{ fontSize: 10, color: 'var(--mera-text-tertiary)', width: 32, textAlign: 'right', flexShrink: 0 }}>{v.tx}tx</span>
+                                    <span style={{ fontSize: 12.5, fontWeight: 700, width: 88, textAlign: 'right', flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>{fmtRp(v.revenue)}</span>
+                                    <span style={{ fontSize: 11, color: 'var(--mera-text-tertiary)', width: 34, textAlign: 'right', flexShrink: 0 }}>{v.tx} trx</span>
                                   </div>
                                 ))}
-                                {dailyRows.length === 0 && <p style={{ padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--mera-text-tertiary)' }}>Belum ada transaksi pada periode ini.</p>}
+                                {dailyRows.length === 0 && (
+                                  <p style={{ padding: 28, textAlign: 'center', fontSize: 13, color: 'var(--mera-text-tertiary)', margin: 0 }}>
+                                    Belum ada transaksi pada periode ini.
+                                  </p>
+                                )}
                               </div>
                             </section>
 
                             {/* Period Expenses */}
-                            <section style={{ background: 'var(--mera-surface)', border: '1px solid var(--mera-border)', borderRadius: 20, overflow: 'hidden', boxShadow: 'var(--mera-shadow-sm)', display: 'flex', flexDirection: 'column' }}>
-                              <div style={{ padding: '14px 16px', background: 'var(--mera-surface-raised)', borderBottom: '1px solid var(--mera-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                            <section style={{ ...cardStyle, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                              <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--mera-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                  <Banknote size={16} color="#D97706" />
-                                  <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>Pengeluaran Periode ({monthExp.length})</h3>
+                                  <Banknote size={15} color="#D97706" />
+                                  <h3 style={{ margin: 0, fontSize: 14, fontWeight: 800 }}>Pengeluaran</h3>
+                                  <span style={{ fontSize: 11, fontWeight: 700, padding: '1px 8px', borderRadius: 999, background: 'var(--mera-surface-raised)', color: 'var(--mera-text-secondary)' }}>
+                                    {monthExp.length}
+                                  </span>
                                 </div>
-                                <span style={{ fontSize: 12, fontWeight: 800, color: '#D97706' }}>{fmtRp(mExpTotal)}</span>
+                                <span style={{ fontSize: 13, fontWeight: 800, color: '#D97706', fontVariantNumeric: 'tabular-nums' }}>{fmtRp(mExpTotal)}</span>
                               </div>
 
                               {expByCat.size > 0 && (
-                                <div style={{ padding: '10px 14px 4px', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                <div style={{ padding: '10px 14px 2px', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                                   {[...expByCat.entries()].sort((a, b) => b[1] - a[1]).map(([cat, amt]) => (
-                                    <span key={cat} style={{ fontSize: 10, fontWeight: 700, padding: '3px 9px', borderRadius: 999, background: 'rgba(245,158,11,0.14)', color: '#D97706' }}>
-                                      {cat} {fmtRp(amt)}
+                                    <span key={cat} style={{ fontSize: 10.5, fontWeight: 700, padding: '3px 9px', borderRadius: 999, background: 'rgba(245,158,11,0.12)', color: '#D97706' }}>
+                                      {cat} · {fmtRp(amt)}
                                     </span>
                                   ))}
                                 </div>
                               )}
 
                               <div style={{ padding: '10px 14px', borderBottom: '1px solid var(--mera-border)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                <StudioExpenseScanner
+                                  defaultDate={monthExpDate || todayKey()}
+                                  onSaved={(inserted) => {
+                                    setMonthExp((prev) => [...inserted, ...prev])
+                                    const todayRows = inserted.filter((r) => r.tanggal === todayKey())
+                                    if (todayRows.length > 0) setExpenses((prev) => [...todayRows, ...prev])
+                                  }}
+                                />
                                 <div style={{ display: 'flex', gap: 6 }}>
                                   <input type="date" value={monthExpDate} onChange={e => setMonthExpDate(e.target.value)} style={{ ...inputStyle, flex: '0 0 128px' }} />
-                                  <input type="text" placeholder="Keterangan item" value={monthExpItem} onChange={e => setMonthExpItem(e.target.value)} style={{ ...inputStyle, flex: 2 }} />
+                                  <input type="text" placeholder="Keterangan pengeluaran" value={monthExpItem} onChange={e => setMonthExpItem(e.target.value)} style={{ ...inputStyle, flex: 2 }} />
                                 </div>
                                 <div className="gc-expense-form-row" style={{ display: 'flex', gap: 6 }}>
-                                  <input type="number" placeholder="Harga" value={monthExpPrice} onChange={e => setMonthExpPrice(e.target.value)} style={{ ...inputStyle, flex: 1, minWidth: 80 }} />
+                                  <input type="number" placeholder="Nominal" value={monthExpPrice} onChange={e => setMonthExpPrice(e.target.value)} style={{ ...inputStyle, flex: 1, minWidth: 80 }} />
                                   <select value={monthExpCategory} onChange={e => setMonthExpCategory(e.target.value)} style={{ ...inputStyle, flex: 1 }}>
                                     <option value="" disabled>Kategori</option>
                                     <option value="Operasional">Operasional</option>
@@ -4293,14 +4439,14 @@ export default function App() {
                                           border: `1px solid ${monthExpMetode === m ? (m === 'CASH' ? '#10B981' : '#3B82F6') : 'var(--mera-border)'}`,
                                           borderRadius: 8,
                                           padding: '6px 9px',
-                                          fontSize: 10,
+                                          fontSize: 10.5,
                                           fontWeight: 700,
                                           cursor: 'pointer',
-                                          background: monthExpMetode === m ? (m === 'CASH' ? 'rgba(16,185,129,0.16)' : 'rgba(59,130,246,0.16)') : 'var(--mera-surface-raised)',
+                                          background: monthExpMetode === m ? (m === 'CASH' ? 'rgba(16,185,129,0.14)' : 'rgba(59,130,246,0.14)') : 'var(--mera-surface-raised)',
                                           color: monthExpMetode === m ? (m === 'CASH' ? '#10B981' : '#3B82F6') : 'var(--mera-text-secondary)',
                                         }}
                                       >
-                                        {m}
+                                        {m === 'CASH' ? 'Tunai' : 'QRIS'}
                                       </button>
                                     ))}
                                   </div>
@@ -4341,159 +4487,30 @@ export default function App() {
                                 </div>
                               </div>
 
-                              <div style={{ overflowY: 'auto', maxHeight: 260 }}>
+                              <div style={{ overflowY: 'auto', maxHeight: 280 }}>
                                 {monthExp.length === 0 ? (
-                                  <p style={{ padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--mera-text-tertiary)' }}>Belum ada pengeluaran pada periode ini.</p>
+                                  <p style={{ padding: 28, textAlign: 'center', fontSize: 13, color: 'var(--mera-text-tertiary)', margin: 0 }}>
+                                    Belum ada pengeluaran pada periode ini.
+                                  </p>
                                 ) : (
                                   monthExp.map(e => (
-                                    <div key={e.id} style={{ padding: '9px 16px', borderBottom: '1px solid var(--mera-border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <div key={e.id} style={{ padding: '10px 16px', borderBottom: '1px solid var(--mera-border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
                                       <div>
-                                        <div style={{ fontSize: 12, fontWeight: 700 }}>{e.keterangan}</div>
-                                        <div style={{ fontSize: 10, color: 'var(--mera-text-secondary)', marginTop: 1 }}>
+                                        <div style={{ fontSize: 12.5, fontWeight: 700 }}>{e.keterangan}</div>
+                                        <div style={{ fontSize: 10.5, color: 'var(--mera-text-secondary)', marginTop: 2 }}>
                                           {e.tanggal} · {e.kategori}
-                                          <span style={{ marginLeft: 5, padding: '1px 5px', borderRadius: 999, fontSize: 9, fontWeight: 700, background: e.metode_bayar === 'QRIS' ? 'rgba(59,130,246,0.14)' : 'rgba(16,185,129,0.14)', color: e.metode_bayar === 'QRIS' ? '#3B82F6' : '#10B981' }}>
-                                            {e.metode_bayar ?? 'CASH'}
+                                          <span style={{ marginLeft: 5, padding: '1px 6px', borderRadius: 999, fontSize: 9.5, fontWeight: 700, background: e.metode_bayar === 'QRIS' ? 'rgba(59,130,246,0.12)' : 'rgba(16,185,129,0.12)', color: e.metode_bayar === 'QRIS' ? '#3B82F6' : '#10B981' }}>
+                                            {e.metode_bayar === 'QRIS' ? 'QRIS' : 'Tunai'}
                                           </span>
                                         </div>
                                       </div>
-                                      <span style={{ fontSize: 12, fontWeight: 800, color: '#D97706' }}>{fmtRp(e.jumlah)}</span>
+                                      <span style={{ fontSize: 12.5, fontWeight: 800, color: '#D97706', fontVariantNumeric: 'tabular-nums' }}>{fmtRp(e.jumlah)}</span>
                                     </div>
                                   ))
                                 )}
                               </div>
                             </section>
                           </div>
-
-                          {/* Crew Payroll */}
-                          <section style={{ background: 'var(--mera-surface)', border: '1px solid var(--mera-border)', borderRadius: 20, padding: '16px 18px', boxShadow: 'var(--mera-shadow-sm)' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                <Users size={16} color="#3B82F6" />
-                                <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>Crew Payroll ({payrollRows.length})</h3>
-                              </div>
-                              <span style={{ fontSize: 14, fontWeight: 800, color: '#3B82F6' }}>Total: {fmtRp(totalPayroll)}</span>
-                            </div>
-
-                            {/* Quick Crew Attendance Detail Picker */}
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 14, padding: '9px 12px', background: 'var(--mera-surface-raised)', borderRadius: 12, border: '1px solid var(--mera-border)' }}>
-                              <span style={{ fontSize: 11, color: 'var(--mera-text-secondary)', fontWeight: 700 }}>Cek Detail Absensi Kru:</span>
-                              {crewList.map(c => (
-                                <button
-                                  key={c.id}
-                                  type="button"
-                                  onClick={() => setSelectedCrewDetail(c)}
-                                  style={{
-                                    background: 'var(--mera-surface)',
-                                    border: '1px solid var(--mera-border)',
-                                    borderRadius: 999,
-                                    padding: '4px 10px',
-                                    fontSize: 11,
-                                    fontWeight: 600,
-                                    color: 'var(--mera-text-primary)',
-                                    cursor: 'pointer',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: 4,
-                                  }}
-                                >
-                                  <span>👤 {c.nama}</span>
-                                  <span style={{ opacity: 0.5, fontSize: 10 }}>↗</span>
-                                </button>
-                              ))}
-                            </div>
-
-                            <div className="gc-payroll-table-header" style={{ display: 'grid', gridTemplateColumns: '2fr 0.8fr 1fr 1fr 1fr 1fr 1.2fr 0.4fr', gap: 8, padding: '8px 0', borderBottom: '1px solid var(--mera-border)' }}>
-                              {['Crew', 'Shifts', 'Base', 'Late', 'Penalty', 'Bonus', 'Net Pay', ''].map(h => (
-                                <span key={h} style={{ fontSize: 10, fontWeight: 800, color: 'var(--mera-text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{h}</span>
-                              ))}
-                            </div>
-
-                            {payrollRows.map(r => {
-                              const mLabel = new Date(monthKey + '-01').toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })
-                              const handleDownload = async () => {
-                                const el = payslipRef.current
-                                if (!el) return
-                                el.innerHTML = `
-                                <div style="width:400px;padding:32px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#fff;color:#1C1C1E;">
-                                  <div style="text-align:center;margin-bottom:20px;">
-                                    <img src="/mera-logo-black.png" style="height:32px;margin-bottom:8px;" />
-                                    <h2 style="margin:0;font-size:16px;font-weight:700;">Slip Gaji</h2>
-                                    <p style="margin:4px 0 0;font-size:12px;color:#888;">${escapeHtml(mLabel)}</p>
-                                  </div>
-                                  <div style="border-top:2px solid #622128;padding-top:16px;">
-                                    <p style="margin:0 0 12px;font-size:14px;font-weight:700;">${escapeHtml(r.crew.nama)}${r.crew.status_gaji === 'INTERN' ? ' <span style="font-size:10px;color:#9BB8D0;background:rgba(155,184,208,0.15);padding:2px 8px;border-radius:10px;margin-left:8px;">INTERN</span>' : ''}</p>
-                                    <table style="width:100%;border-collapse:collapse;font-size:13px;">
-                                      <tr style="border-bottom:1px solid #eee;"><td style="padding:8px 0;color:#666;">Total Shift</td><td style="padding:8px 0;text-align:right;font-weight:600;">${r.shifts} shift</td></tr>
-                                      <tr style="border-bottom:1px solid #eee;"><td style="padding:8px 0;color:#666;">Gaji Pokok</td><td style="padding:8px 0;text-align:right;font-weight:600;">${fmtRp(r.totalBase)}</td></tr>
-                                      <tr style="border-bottom:1px solid #eee;"><td style="padding:8px 0;color:#666;">Keterlambatan</td><td style="padding:8px 0;text-align:right;color:${r.totalLate > 0 ? '#B8860B' : '#aaa'};">${r.totalLate} menit</td></tr>
-                                      <tr style="border-bottom:1px solid #eee;"><td style="padding:8px 0;color:#666;">Potongan</td><td style="padding:8px 0;text-align:right;color:${r.totalPenalty > 0 ? '#C00' : '#aaa'};">${r.totalPenalty > 0 ? '−' + fmtRp(r.totalPenalty) : '—'}</td></tr>
-                                      <tr style="border-bottom:1px solid #eee;"><td style="padding:8px 0;color:#666;">Bonus</td><td style="padding:8px 0;text-align:right;color:${r.totalBonus > 0 ? '#2E7D32' : '#aaa'};">${r.totalBonus > 0 ? '+' + fmtRp(r.totalBonus) : '—'}</td></tr>
-                                      <tr><td style="padding:12px 0;font-weight:700;font-size:14px;">Total Diterima</td><td style="padding:12px 0;text-align:right;font-weight:700;font-size:16px;color:#622128;">${fmtRp(r.net)}</td></tr>
-                                    </table>
-                                  </div>
-                                  <div style="margin-top:20px;padding-top:12px;border-top:1px solid #eee;text-align:center;">
-                                    <p style="margin:0;font-size:10px;color:#aaa;">Dicetak oleh Méra OS · ${new Date().toLocaleDateString('id-ID')}</p>
-                                  </div>
-                                </div>`
-                                const canvas = await html2canvas(el, { backgroundColor: '#ffffff', scale: 3, useCORS: true, logging: false })
-                                const link = document.createElement('a')
-                                link.download = `slip-gaji-${r.crew.nama.replace(/\s+/g, '-').toLowerCase()}-${monthKey}.png`
-                                link.href = canvas.toDataURL('image/png')
-                                link.click()
-                                el.innerHTML = ''
-                              }
-
-                              return (
-                                <div key={r.crew.id}>
-                                  <div className="gc-payroll-row-desktop" style={{ display: 'grid', gridTemplateColumns: '2fr 0.8fr 1fr 1fr 1fr 1fr 1.2fr 0.4fr', gap: 8, padding: '11px 0', borderBottom: '1px solid var(--mera-border)', alignItems: 'center' }}>
-                                    <div onClick={() => setSelectedCrewDetail(r.crew)} style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                                      <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--mera-text-primary)' }}>{r.crew.nama}</span>
-                                      <span style={{ fontSize: 10, color: '#3B82F6', background: 'rgba(59,130,246,0.14)', padding: '1px 6px', borderRadius: 999, fontWeight: 700 }}>Detail ↗</span>
-                                      {r.crew.status_gaji === 'INTERN' && (
-                                        <span style={{ fontSize: 9, fontWeight: 800, padding: '2px 6px', borderRadius: 999, background: 'rgba(59,130,246,0.14)', color: '#3B82F6' }}>INTERN</span>
-                                      )}
-                                    </div>
-                                    <span style={{ fontSize: 12, color: 'var(--mera-text-secondary)' }}>{r.shifts}</span>
-                                    <span style={{ fontSize: 12, color: 'var(--mera-text-secondary)' }}>{fmtRp(r.totalBase)}</span>
-                                    <span style={{ fontSize: 12, color: r.totalLate > 0 ? '#D97706' : 'var(--mera-text-tertiary)' }}>{r.totalLate}m</span>
-                                    <span style={{ fontSize: 12, color: r.totalPenalty > 0 ? '#EF4444' : 'var(--mera-text-tertiary)' }}>{r.totalPenalty > 0 ? `−${fmtRp(r.totalPenalty)}` : '—'}</span>
-                                    <span style={{ fontSize: 12, color: r.totalBonus > 0 ? '#10B981' : 'var(--mera-text-tertiary)' }}>{r.totalBonus > 0 ? `+${fmtRp(r.totalBonus)}` : '—'}</span>
-                                    <span style={{ fontSize: 13, fontWeight: 800, color: r.crew.status_gaji === 'INTERN' ? 'var(--mera-text-tertiary)' : 'var(--mera-text-primary)' }}>{fmtRp(r.net)}</span>
-                                    <button type="button" onClick={handleDownload} style={{ background: 'var(--mera-surface-raised)', border: '1px solid var(--mera-border)', borderRadius: 8, cursor: 'pointer', padding: 6, color: 'var(--mera-text-secondary)', display: 'inline-flex', justifyContent: 'center' }} title="Download Slip Gaji">
-                                      <Download size={13} />
-                                    </button>
-                                  </div>
-
-                                  <div className="gc-payroll-card-mobile" style={{ padding: '12px 0', borderBottom: '1px solid var(--mera-border)' }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                                      <div onClick={() => setSelectedCrewDetail(r.crew)} style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                                        <span style={{ fontSize: 14, fontWeight: 700 }}>{r.crew.nama}</span>
-                                        {r.crew.status_gaji === 'INTERN' && <span style={{ fontSize: 9, fontWeight: 800, padding: '2px 6px', borderRadius: 999, background: 'rgba(59,130,246,0.14)', color: '#3B82F6' }}>INTERN</span>}
-                                      </div>
-                                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                        <span style={{ fontSize: 15, fontWeight: 800 }}>{fmtRp(r.net)}</span>
-                                        <button type="button" onClick={handleDownload} style={{ background: 'var(--mera-surface-raised)', border: '1px solid var(--mera-border)', borderRadius: 8, cursor: 'pointer', padding: '5px 7px', color: 'var(--mera-text-secondary)', display: 'inline-flex' }}>
-                                          <Download size={13} />
-                                        </button>
-                                      </div>
-                                    </div>
-                                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 11, color: 'var(--mera-text-secondary)' }}>
-                                      <span>{r.shifts} shift</span>·<span>Base {fmtRp(r.totalBase)}</span>
-                                      {r.totalLate > 0 && <span style={{ color: '#D97706' }}>· {r.totalLate}m late</span>}
-                                      {r.totalPenalty > 0 && <span style={{ color: '#EF4444' }}>· −{fmtRp(r.totalPenalty)}</span>}
-                                      {r.totalBonus > 0 && <span style={{ color: '#10B981' }}>· +{fmtRp(r.totalBonus)}</span>}
-                                    </div>
-                                  </div>
-                                </div>
-                              )
-                            })}
-
-                            {payrollRows.length === 0 && <p style={{ padding: '20px 0', textAlign: 'center', fontSize: 13, color: 'var(--mera-text-tertiary)' }}>Belum ada data absensi pada periode ini.</p>}
-
-                            <p style={{ marginTop: 12, fontSize: 11, color: 'var(--mera-text-tertiary)' }}>
-                              Net Pay = Base Rate − Penalty + Bonus · Penalty = ⌊late_min / 10⌋ × Rp 5.000 · INTERN: Rp 0
-                            </p>
-                          </section>
                         </>
                       )
                     )}
@@ -4502,16 +4519,75 @@ export default function App() {
               })()}
 
               {/* ═══════════════════════════════════════════════ */}
-              {/* 4a. MÉRA HAUSE CAFE POS                         */}
+              {/* 4a. MÉRA HAUSE CAFE POS (hause subdomain only)  */}
               {/* ═══════════════════════════════════════════════ */}
-              {view === 'cafe_pos' && (
+              {isHauseSubdomain && view === 'cafe_pos' && (
                 <CafePosView
                   cashierName={activeCrew?.nama || (role === 'owner' ? 'Owner' : 'Kasir Méra Hause')}
                   cashierId={activeCrew?.id}
                   role={role}
                   onOpenAttendance={() => setView('attendance')}
+                  onOpenSettings={() => setView('settings')}
                   onLogout={handleLogout}
                 />
+              )}
+
+              {/* ═══════════════════════════════════════════════ */}
+              {/* 4a-2. BUKU RESEP & HPP (hause subdomain only)   */}
+              {/* ═══════════════════════════════════════════════ */}
+              {isHauseSubdomain && view === 'recipes' && (
+                <div className="hause-root" style={{ minHeight: 'calc(100dvh - 68px)' }}>
+                  <CafeRecipeBookView role={role} />
+                </div>
+              )}
+
+              {/* ═══════════════════════════════════════════════ */}
+              {/* 4a-3. STOCK OPNAME (hause subdomain only)       */}
+              {/* ═══════════════════════════════════════════════ */}
+              {isHauseSubdomain && view === 'stock_opname' && (
+                <div className="hause-root" style={{ minHeight: 'calc(100dvh - 68px)' }}>
+                  <CafeStockOpnameView
+                    staffName={activeCrew?.nama || (role === 'owner' ? 'Owner' : 'Kru Méra Hause')}
+                    role={role}
+                  />
+                </div>
+              )}
+
+              {/* ═══════════════════════════════════════════════ */}
+              {/* 4a-3a. PENGELUARAN (hause subdomain only)       */}
+              {/* ═══════════════════════════════════════════════ */}
+              {isHauseSubdomain && view === 'cafe_expenses' && (
+                <div className="hause-root" style={{ minHeight: 'calc(100dvh - 68px)' }}>
+                  <CafeExpensesView
+                    staffName={activeCrew?.nama || (role === 'owner' ? 'Owner' : 'Kru Méra Hause')}
+                    role={role}
+                  />
+                </div>
+              )}
+
+              {/* ═══════════════════════════════════════════════ */}
+              {/* 4a-3b. OWNER FINANCE (hause owner only)         */}
+              {/* ═══════════════════════════════════════════════ */}
+              {isHauseSubdomain && role === 'owner' && view === 'cafe_finance' && (
+                <div className="hause-root" style={{ minHeight: 'calc(100dvh - 68px)' }}>
+                  <CafeFinanceView />
+                </div>
+              )}
+
+              {/* ═══════════════════════════════════════════════ */}
+              {/* 4a-4. SETTINGS (hause subdomain only)           */}
+              {/* ═══════════════════════════════════════════════ */}
+              {isHauseSubdomain && view === 'settings' && (
+                <div className="hause-root" style={{ minHeight: 'calc(100dvh - 68px)' }}>
+                  <CafeSettingsView
+                    staffName={activeCrew?.nama || (role === 'owner' ? 'Owner' : 'Kru Méra Hause')}
+                    role={role}
+                    theme={theme}
+                    onToggleTheme={toggleTheme}
+                    onOpenAttendance={() => setView('attendance')}
+                    onLogout={handleLogout}
+                  />
+                </div>
               )}
 
               {/* ═══════════════════════════════════════════════ */}
@@ -4520,7 +4596,7 @@ export default function App() {
               {view === 'members' && (
                 <MembersBoard
                   staffName={activeCrew?.nama || (role === 'owner' ? 'Owner' : 'Crew')}
-                  defaultCrewLocation={isActiveCafeCrew || isHauseSubdomain ? 'Crew Méra Hause' : 'Crew Méra Self Studio'}
+                  defaultCrewLocation={isHauseSubdomain ? 'Crew Méra Hause' : 'Crew Méra Self Studio'}
                 />
               )}
 
@@ -4528,7 +4604,12 @@ export default function App() {
               {/* 5. ATTENDANCE                                   */}
               {/* ═══════════════════════════════════════════════ */}
               {view === 'attendance' && (
-                <AttendanceBoard onLogout={handleLogout} />
+                <AttendanceBoard
+                  onLogout={handleLogout}
+                  scope={isHauseSubdomain ? 'cafe' : 'studio'}
+                  defaultTeamFilter={isHauseSubdomain ? 'cafe' : 'all'}
+                  hideTeamControls={isHauseSubdomain}
+                />
               )}
             </>
           )}
@@ -4553,7 +4634,7 @@ export default function App() {
       </nav>
 
       {/* Hidden payslip render target */}
-      <div ref={payslipRef} style={{ position: 'fixed', left: -9999, top: -9999 }} />
+      {/* Off-screen container for PNG payslip removed */}
 
       {/* ═══════════════════════════════════════════════════ */}
       {/* PAYMENT METHOD PICKER MODAL                         */}
@@ -5612,13 +5693,17 @@ export default function App() {
             </div>
 
             <div style={{ padding: 14 }}>
-              <AttendanceBoard onLogout={handleLogout} onClockIn={(crewId) => {
-                setActiveCrewId(crewId);
-                localStorage.setItem('mera_pos_crew_id', crewId);
-                const clockedCrew = crewList.find(c => c.id === crewId) ?? null;
-                if (isCafeCrew(clockedCrew)) {
-                  setView('cafe_pos');
-                }
+              <AttendanceBoard
+                onLogout={handleLogout}
+                scope={isHauseSubdomain ? 'cafe' : 'studio'}
+                defaultTeamFilter={isHauseSubdomain ? 'cafe' : 'all'}
+                hideTeamControls={isHauseSubdomain}
+                onClockIn={(crewId) => {
+                  setActiveCrewId(crewId);
+                  localStorage.setItem('mera_pos_crew_id', crewId);
+                  if (isHauseSubdomain) {
+                    setView('cafe_pos');
+                  }
                 setAttendance(prev => {
                   if (prev.some(a => a.crew_id === crewId && a.status === 'ACTIVE')) return prev;
                   return [...prev, { crew_id: crewId, status: 'ACTIVE' } as any];

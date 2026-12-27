@@ -10,10 +10,12 @@ import {
   AlertCircle,
   RotateCcw,
   Sparkles,
+  ClipboardCheck,
 } from 'lucide-react'
 import type { CafeOrder, CafePaymentMethod } from './types'
 import { bluetoothPrinter, type BluetoothPrinterState } from './bluetoothPrinter'
 import { CafeReceipt } from './CafeReceipt'
+import { calcHauseStampReward, HAUSE_STAMP_TARGET } from './cafeMemberSync'
 
 interface CafeCheckoutModalProps {
   order: CafeOrder
@@ -26,14 +28,18 @@ export const CafeCheckoutModal: React.FC<CafeCheckoutModalProps> = ({
   onClose,
   onComplete,
 }) => {
-  const [method, setMethod] = useState<CafePaymentMethod>('CASH')
+  const [method, setMethod] = useState<CafePaymentMethod>(order.payment_method || 'CASH')
   const [cashTendered, setCashTendered] = useState<number>(order.total_amount)
   const [customCashInput, setCustomCashInput] = useState<string>(order.total_amount.toString())
+  const [splitCashInput, setSplitCashInput] = useState<string>(
+    order.payment_method === 'CASH_QRIS' ? String(Math.floor(order.total_amount / 2)) : ''
+  )
   const [discountNominal, setDiscountNominal] = useState<number>(order.discount_amount || 0)
   const [isProcessing, setIsProcessing] = useState(false)
   const [isFinished, setIsFinished] = useState(false)
   const [finalOrder, setFinalOrder] = useState<CafeOrder>(order)
   const [printStatus, setPrintStatus] = useState<string | null>(null)
+  const [printMode, setPrintMode] = useState<'customer' | 'checker'>('customer')
   const [btState, setBtState] = useState<BluetoothPrinterState>(bluetoothPrinter.state)
 
   useEffect(() => {
@@ -44,17 +50,32 @@ export const CafeCheckoutModal: React.FC<CafeCheckoutModalProps> = ({
   }, [])
 
   const currentTotal = Math.max(0, order.subtotal - discountNominal)
+  const splitCashAmount = Math.min(currentTotal, Math.max(0, Number(splitCashInput.replace(/\D/g, '')) || 0))
+  const splitQrisAmount = Math.max(0, currentTotal - splitCashAmount)
   const changeAmount = method === 'CASH' ? Math.max(0, cashTendered - currentTotal) : 0
-  const isCashSufficient = method !== 'CASH' || cashTendered >= currentTotal
+  const isCashSufficient =
+    method === 'CASH'
+      ? cashTendered >= currentTotal
+      : method === 'CASH_QRIS'
+      ? splitCashAmount > 0 && splitQrisAmount > 0
+      : true
 
-  // Quick nominal buttons
-  const quickNominals = [
-    currentTotal, // Uang Pas
-    Math.ceil(currentTotal / 10000) * 10000,
-    Math.ceil(currentTotal / 50000) * 50000,
-    50000,
-    100000,
-  ].filter((v, i, a) => v >= currentTotal && a.indexOf(v) === i).slice(0, 4)
+  // Standard Indonesian cash denominations
+  const denominationPresets = [
+    { label: 'Uang Pas', value: currentTotal },
+    { label: 'Rp 20.000', value: 20000 },
+    { label: 'Rp 50.000', value: 50000 },
+    { label: 'Rp 100.000', value: 100000 },
+    { label: 'Rp 150.000', value: 150000 },
+    { label: 'Rp 200.000', value: 200000 },
+  ]
+
+  const addDenominationBills = [
+    { label: '+5rb', delta: 5000 },
+    { label: '+10rb', delta: 10000 },
+    { label: '+20rb', delta: 20000 },
+    { label: '+50rb', delta: 50000 },
+  ]
 
   const handleCustomCash = (val: string) => {
     const clean = val.replace(/\D/g, '')
@@ -76,14 +97,34 @@ export const CafeCheckoutModal: React.FC<CafeCheckoutModalProps> = ({
 
     setIsProcessing(true)
 
+    const splitNote =
+      method === 'CASH_QRIS'
+        ? `Split Cash Rp ${splitCashAmount.toLocaleString('id-ID')} + QRIS Rp ${splitQrisAmount.toLocaleString('id-ID')}`
+        : null
+
+    const baseMemberStamps =
+      typeof order.member_stamps_after === 'number'
+        ? Math.max(0, order.member_stamps_after - calcHauseStampReward(order.total_amount))
+        : null
+
     const updatedOrder: CafeOrder = {
       ...order,
       subtotal: order.subtotal,
       discount_amount: discountNominal,
       total_amount: currentTotal,
       payment_method: method,
-      cash_tendered: method === 'CASH' ? cashTendered : currentTotal,
+      cash_tendered:
+        method === 'CASH'
+          ? cashTendered
+          : method === 'CASH_QRIS'
+          ? splitCashAmount
+          : currentTotal,
       change_amount: changeAmount,
+      notes: splitNote ? [order.notes, splitNote].filter(Boolean).join(' · ') : order.notes,
+      member_stamps_after:
+        baseMemberStamps !== null
+          ? Math.min(HAUSE_STAMP_TARGET, baseMemberStamps + calcHauseStampReward(currentTotal))
+          : order.member_stamps_after,
       status: 'PAID',
     }
 
@@ -99,7 +140,14 @@ export const CafeCheckoutModal: React.FC<CafeCheckoutModalProps> = ({
   }
 
   const handleReprint = async () => {
+    setPrintMode('customer')
     const res = await bluetoothPrinter.printReceipt(finalOrder)
+    setPrintStatus(res.message)
+  }
+
+  const handlePrintChecker = async () => {
+    setPrintMode('checker')
+    const res = await bluetoothPrinter.printChecker(finalOrder)
     setPrintStatus(res.message)
   }
 
@@ -122,8 +170,8 @@ export const CafeCheckoutModal: React.FC<CafeCheckoutModalProps> = ({
         style={{
           width: '100%',
           maxWidth: isFinished ? '420px' : '580px',
-          background: '#161618',
-          border: '1px solid rgba(255, 255, 255, 0.1)',
+          background: 'var(--hause-surface-elevated)',
+          border: '1px solid var(--hause-border-strong)',
           borderRadius: '16px',
           overflow: 'hidden',
           boxShadow: '0 20px 40px rgba(0,0,0,0.6)',
@@ -136,7 +184,7 @@ export const CafeCheckoutModal: React.FC<CafeCheckoutModalProps> = ({
         <div
           style={{
             padding: '16px 20px',
-            borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+            borderBottom: '1px solid var(--hause-border)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -159,10 +207,10 @@ export const CafeCheckoutModal: React.FC<CafeCheckoutModalProps> = ({
               {isFinished ? <CheckCircle2 size={18} /> : <CreditCard size={18} />}
             </div>
             <div>
-              <h2 style={{ fontSize: '16px', fontWeight: 600, color: '#fff', margin: 0 }}>
+              <h2 style={{ fontSize: '16px', fontWeight: 700, color: 'var(--hause-ink)', margin: 0 }}>
                 {isFinished ? 'Pembayaran Sukses' : 'Pembayaran POS Méra Hause'}
               </h2>
-              <p style={{ fontSize: '11px', color: 'rgba(255, 255, 255, 0.4)', margin: 0 }}>
+              <p style={{ fontSize: '11px', color: 'var(--hause-ink-soft)', margin: 0 }}>
                 Order #{order.order_number} • {order.items?.length || 0} item
               </p>
             </div>
@@ -173,7 +221,7 @@ export const CafeCheckoutModal: React.FC<CafeCheckoutModalProps> = ({
             style={{
               background: 'transparent',
               border: 'none',
-              color: 'rgba(255, 255, 255, 0.5)',
+              color: 'var(--hause-ink-muted)',
               cursor: 'pointer',
               padding: '6px',
               borderRadius: '8px',
@@ -201,52 +249,73 @@ export const CafeCheckoutModal: React.FC<CafeCheckoutModalProps> = ({
                   textAlign: 'center',
                 }}
               >
-                <div style={{ fontSize: '13px', fontWeight: 600, color: '#4ade80' }}>
+                <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--hause-emerald)' }}>
                   Transaksi Selesai & Berhasil Dicatat!
                 </div>
                 {printStatus && (
-                  <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.7)', marginTop: '4px' }}>
+                  <div style={{ fontSize: '11px', color: 'var(--hause-ink-muted)', marginTop: '4px' }}>
                     {printStatus}
                   </div>
                 )}
               </div>
 
-              {/* Receipt Preview */}
-              <CafeReceipt order={finalOrder} />
+              {/* Receipt / Checker Preview */}
+              <CafeReceipt order={finalOrder} mode={printMode} />
 
-              <div style={{ display: 'flex', gap: '10px', width: '100%' }}>
-                <button
-                  onClick={handleReprint}
-                  style={{
-                    flex: 1,
-                    padding: '12px',
-                    borderRadius: '10px',
-                    border: '1px solid rgba(255, 255, 255, 0.2)',
-                    background: 'rgba(255, 255, 255, 0.05)',
-                    color: '#fff',
-                    fontWeight: 600,
-                    fontSize: '13px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '8px',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <Printer size={16} /> Cetak Ulang Struk
-                </button>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', width: '100%' }}>
+                  <button
+                    onClick={handleReprint}
+                    style={{
+                      padding: '11px 10px',
+                      borderRadius: '10px',
+                      border: '1px solid var(--hause-border-strong)',
+                      background: 'var(--hause-surface-soft)',
+                      color: 'var(--hause-ink)',
+                      fontWeight: 700,
+                      fontSize: '12.5px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Printer size={15} /> Print Struk
+                  </button>
+
+                  <button
+                    onClick={handlePrintChecker}
+                    style={{
+                      padding: '11px 10px',
+                      borderRadius: '10px',
+                      border: '1px solid var(--hause-maroon)',
+                      background: 'var(--hause-maroon-soft)',
+                      color: 'var(--hause-price)',
+                      fontWeight: 700,
+                      fontSize: '12.5px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <ClipboardCheck size={15} /> Print Checker
+                  </button>
+                </div>
 
                 <button
                   onClick={onClose}
                   style={{
-                    flex: 1,
+                    width: '100%',
                     padding: '12px',
                     borderRadius: '10px',
                     border: 'none',
                     background: '#622128',
                     color: '#fff',
-                    fontWeight: 600,
-                    fontSize: '13px',
+                    fontWeight: 700,
+                    fontSize: '13.5px',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -270,9 +339,9 @@ export const CafeCheckoutModal: React.FC<CafeCheckoutModalProps> = ({
                   padding: '10px 14px',
                   background: btState.isConnected
                     ? 'rgba(34, 197, 94, 0.1)'
-                    : 'rgba(255, 255, 255, 0.04)',
+                    : 'var(--hause-surface-soft)',
                   border: `1px solid ${
-                    btState.isConnected ? 'rgba(34, 197, 94, 0.3)' : 'rgba(255, 255, 255, 0.08)'
+                    btState.isConnected ? 'rgba(34, 197, 94, 0.3)' : 'var(--hause-border)'
                   }`,
                   borderRadius: '10px',
                 }}
@@ -280,11 +349,11 @@ export const CafeCheckoutModal: React.FC<CafeCheckoutModalProps> = ({
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <Bluetooth
                     size={16}
-                    color={btState.isConnected ? '#4ade80' : 'rgba(255,255,255,0.4)'}
+                    color={btState.isConnected ? 'var(--hause-emerald)' : 'var(--hause-ink-soft)'}
                   />
                   <div style={{ fontSize: '11px' }}>
-                    <span style={{ color: 'rgba(255,255,255,0.5)' }}>Printer Thermal: </span>
-                    <span style={{ color: btState.isConnected ? '#4ade80' : '#fff', fontWeight: 600 }}>
+                    <span style={{ color: 'var(--hause-ink-muted)' }}>Printer Thermal: </span>
+                    <span style={{ color: btState.isConnected ? 'var(--hause-emerald)' : 'var(--hause-ink)', fontWeight: 600 }}>
                       {btState.isConnected
                         ? `${btState.deviceName || 'Thermal BT'}`
                         : 'Belum Tersambung'}
@@ -302,7 +371,7 @@ export const CafeCheckoutModal: React.FC<CafeCheckoutModalProps> = ({
                       borderRadius: '6px',
                       border: '1px solid rgba(139, 26, 26, 0.6)',
                       background: 'rgba(98, 33, 40, 0.25)',
-                      color: '#E0B88A',
+                      color: 'var(--hause-price)',
                       cursor: 'pointer',
                     }}
                   >
@@ -321,23 +390,23 @@ export const CafeCheckoutModal: React.FC<CafeCheckoutModalProps> = ({
                   textAlign: 'center',
                 }}
               >
-                <div style={{ fontSize: '11px', color: '#E0B88A', fontWeight: 600, textTransform: 'uppercase' }}>
+                <div style={{ fontSize: '11px', color: 'var(--hause-price)', fontWeight: 700, textTransform: 'uppercase' }}>
                   Total Tagihan
                 </div>
-                <div style={{ fontSize: '32px', fontWeight: 700, color: '#fff', marginTop: '4px' }}>
+                <div style={{ fontSize: '30px', fontWeight: 800, color: 'var(--hause-ink)', marginTop: '4px' }} className="hause-num">
                   Rp {currentTotal.toLocaleString('id-ID')}
                 </div>
               </div>
 
               {/* Payment Method Selector */}
               <div>
-                <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.5)', marginBottom: '8px', fontWeight: 600 }}>
+                <div style={{ fontSize: '12px', color: 'var(--hause-ink-muted)', marginBottom: '8px', fontWeight: 600 }}>
                   Metode Pembayaran
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
                   {(
                     [
-                      { id: 'CASH', label: 'Tunai (Cash)', icon: Banknote },
+                      { id: 'CASH', label: 'Cash', icon: Banknote },
                       { id: 'QRIS', label: 'QRIS', icon: QrCode },
                       { id: 'TRANSFER', label: 'Transfer', icon: CreditCard },
                     ] as const
@@ -350,21 +419,21 @@ export const CafeCheckoutModal: React.FC<CafeCheckoutModalProps> = ({
                         onClick={() => setMethod(m.id)}
                         style={{
                           display: 'flex',
-                          flexDirection: 'column',
                           alignItems: 'center',
+                          justifyContent: 'center',
                           gap: '6px',
                           padding: '12px 8px',
-                          borderRadius: '10px',
-                          border: active ? '1.5px solid rgba(139, 26, 26, 0.8)' : '1px solid rgba(255,255,255,0.08)',
-                          background: active ? 'rgba(98, 33, 40, 0.3)' : 'rgba(255,255,255,0.03)',
-                          color: active ? '#E0B88A' : 'rgba(255,255,255,0.6)',
+                          borderRadius: '11px',
+                          border: active ? '1.5px solid var(--hause-maroon)' : '1px solid var(--hause-border)',
+                          background: active ? 'var(--hause-maroon)' : 'var(--hause-surface)',
+                          color: active ? '#fff' : 'var(--hause-ink-muted)',
                           cursor: 'pointer',
-                          fontWeight: 600,
-                          fontSize: '12px',
+                          fontWeight: 700,
+                          fontSize: '12.5px',
                           transition: 'all 0.15s ease',
                         }}
                       >
-                        <Icon size={18} />
+                        <Icon size={16} />
                         <span>{m.label}</span>
                       </button>
                     )
@@ -372,10 +441,60 @@ export const CafeCheckoutModal: React.FC<CafeCheckoutModalProps> = ({
                 </div>
               </div>
 
+              {/* Split Payment Cash + QRIS Inputs */}
+              {method === 'CASH_QRIS' && (
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '1fr 1fr',
+                    gap: '10px',
+                    padding: '12px',
+                    borderRadius: '12px',
+                    background: 'var(--hause-surface)',
+                    border: '1px solid var(--hause-border)',
+                  }}
+                >
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--hause-ink-muted)' }}>
+                      Nominal Cash (Rp)
+                    </label>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      value={splitCashInput}
+                      onChange={(e) => setSplitCashInput(e.target.value.replace(/\D/g, ''))}
+                      placeholder="0"
+                      className="hause-input"
+                      style={{ fontSize: '15px', fontWeight: 800 }}
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--hause-ink-muted)' }}>
+                      Sisa via QRIS (Otomatis)
+                    </label>
+                    <div
+                      className="hause-num"
+                      style={{
+                        padding: '9px 12px',
+                        borderRadius: '10px',
+                        background: 'var(--hause-surface-soft)',
+                        border: '1px solid var(--hause-border)',
+                        fontSize: '15px',
+                        fontWeight: 800,
+                        color: 'var(--hause-price)',
+                      }}
+                    >
+                      Rp {splitQrisAmount.toLocaleString('id-ID')}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Cash Input & Quick Chips */}
               {method === 'CASH' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.5)', fontWeight: 600 }}>
+                  <div style={{ fontSize: '12px', color: 'var(--hause-ink-muted)', fontWeight: 600 }}>
                     Uang Tunai Diterima
                   </div>
 
@@ -386,7 +505,7 @@ export const CafeCheckoutModal: React.FC<CafeCheckoutModalProps> = ({
                         left: '14px',
                         top: '50%',
                         transform: 'translateY(-50%)',
-                        color: 'rgba(255,255,255,0.4)',
+                        color: 'var(--hause-ink-soft)',
                         fontSize: '15px',
                         fontWeight: 600,
                       }}
@@ -402,9 +521,9 @@ export const CafeCheckoutModal: React.FC<CafeCheckoutModalProps> = ({
                         boxSizing: 'border-box',
                         padding: '12px 14px 12px 42px',
                         borderRadius: '10px',
-                        background: 'rgba(255,255,255,0.05)',
-                        border: '1px solid rgba(255,255,255,0.15)',
-                        color: '#fff',
+                        background: 'var(--hause-surface)',
+                        border: '1px solid var(--hause-border-strong)',
+                        color: 'var(--hause-ink)',
                         fontSize: '18px',
                         fontWeight: 700,
                         outline: 'none',
@@ -412,24 +531,53 @@ export const CafeCheckoutModal: React.FC<CafeCheckoutModalProps> = ({
                     />
                   </div>
 
-                  {/* Quick Chips */}
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                    {quickNominals.map((amt) => (
+                  {/* Nominal Pecahan Uang (Set Langsung) */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '6px' }}>
+                    {denominationPresets.map((preset) => {
+                      const active = cashTendered === preset.value
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => handleSelectQuickCash(preset.value)}
+                          className="hause-num"
+                          style={{
+                            padding: '9px 6px',
+                            borderRadius: '9px',
+                            border: active ? '1.5px solid var(--hause-maroon)' : '1px solid var(--hause-border)',
+                            background: active ? 'var(--hause-maroon)' : 'var(--hause-surface)',
+                            color: active ? '#fff' : 'var(--hause-ink)',
+                            fontSize: '12px',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {preset.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  {/* Tambah Pecahan Cepat (+5rb, +10rb, +20rb, +50rb) */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '6px' }}>
+                    {addDenominationBills.map((b) => (
                       <button
-                        key={amt}
-                        onClick={() => handleSelectQuickCash(amt)}
+                        key={b.label}
+                        type="button"
+                        onClick={() => handleSelectQuickCash(cashTendered + b.delta)}
+                        className="hause-num"
                         style={{
-                          padding: '6px 12px',
+                          padding: '7px 4px',
                           borderRadius: '8px',
-                          border: cashTendered === amt ? '1px solid rgba(139, 26, 26, 0.8)' : '1px solid rgba(255,255,255,0.1)',
-                          background: cashTendered === amt ? 'rgba(98, 33, 40, 0.4)' : 'rgba(255,255,255,0.04)',
-                          color: cashTendered === amt ? '#E0B88A' : 'rgba(255,255,255,0.8)',
-                          fontSize: '11px',
-                          fontWeight: 600,
+                          border: '1px dashed var(--hause-border-strong)',
+                          background: 'var(--hause-surface-soft)',
+                          color: 'var(--hause-price)',
+                          fontSize: '11.5px',
+                          fontWeight: 800,
                           cursor: 'pointer',
                         }}
                       >
-                        {amt === currentTotal ? 'Uang Pas' : `Rp ${amt.toLocaleString('id-ID')}`}
+                        {b.label}
                       </button>
                     ))}
                   </div>
@@ -441,13 +589,13 @@ export const CafeCheckoutModal: React.FC<CafeCheckoutModalProps> = ({
                       justifyContent: 'space-between',
                       alignItems: 'center',
                       padding: '12px 14px',
-                      background: 'rgba(255,255,255,0.03)',
+                      background: 'var(--hause-surface)',
                       borderRadius: '10px',
-                      border: '1px solid rgba(255,255,255,0.06)',
+                      border: '1px solid var(--hause-border)',
                       marginTop: '4px',
                     }}
                   >
-                    <span style={{ fontSize: '13px', color: 'rgba(255,255,255,0.6)' }}>Kembalian:</span>
+                    <span style={{ fontSize: '13px', color: 'var(--hause-ink-muted)' }}>Kembalian:</span>
                     <span
                       style={{
                         fontSize: '16px',
@@ -467,11 +615,11 @@ export const CafeCheckoutModal: React.FC<CafeCheckoutModalProps> = ({
                   style={{
                     padding: '14px',
                     borderRadius: '10px',
-                    background: 'rgba(255,255,255,0.03)',
-                    border: '1px solid rgba(255,255,255,0.08)',
+                    background: 'var(--hause-surface)',
+                    border: '1px solid var(--hause-border)',
                     textAlign: 'center',
                     fontSize: '12px',
-                    color: 'rgba(255,255,255,0.6)',
+                    color: 'var(--hause-ink-muted)',
                   }}
                 >
                   Pastikan pembayaran via {method} telah diterima di rekening / QRIS Méra Hause sebelum menyelesaikan transaksi.
@@ -486,7 +634,7 @@ export const CafeCheckoutModal: React.FC<CafeCheckoutModalProps> = ({
           <div
             style={{
               padding: '16px 20px',
-              borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+              borderTop: '1px solid var(--hause-border)',
               background: 'rgba(255, 255, 255, 0.02)',
               display: 'flex',
               gap: '10px',
@@ -498,9 +646,9 @@ export const CafeCheckoutModal: React.FC<CafeCheckoutModalProps> = ({
                 flex: 1,
                 padding: '12px',
                 borderRadius: '10px',
-                border: '1px solid rgba(255, 255, 255, 0.1)',
+                border: '1px solid var(--hause-border-strong)',
                 background: 'transparent',
-                color: 'rgba(255, 255, 255, 0.6)',
+                color: 'var(--hause-ink-muted)',
                 fontWeight: 600,
                 fontSize: '13px',
                 cursor: 'pointer',
@@ -517,8 +665,8 @@ export const CafeCheckoutModal: React.FC<CafeCheckoutModalProps> = ({
                 padding: '12px',
                 borderRadius: '10px',
                 border: 'none',
-                background: isCashSufficient && !isProcessing ? '#622128' : 'rgba(255,255,255,0.1)',
-                color: isCashSufficient && !isProcessing ? '#fff' : 'rgba(255,255,255,0.3)',
+                background: isCashSufficient && !isProcessing ? '#622128' : 'var(--hause-surface-soft)',
+                color: isCashSufficient && !isProcessing ? '#fff' : 'var(--hause-ink-soft)',
                 fontWeight: 700,
                 fontSize: '14px',
                 display: 'flex',

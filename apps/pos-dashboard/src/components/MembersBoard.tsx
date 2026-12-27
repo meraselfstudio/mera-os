@@ -156,22 +156,36 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
         }
     }, [showToast])
 
+    const loadAllRef = useRef(loadAll)
+    loadAllRef.current = loadAll
+
     useEffect(() => {
-        void loadAll()
+        let mounted = true
+        let debounceTimer: number | null = null
+
+        void loadAllRef.current()
+
+        const scheduleReload = () => {
+            if (!mounted) return
+            if (debounceTimer !== null) window.clearTimeout(debounceTimer)
+            debounceTimer = window.setTimeout(() => {
+                debounceTimer = null
+                if (mounted) void loadAllRef.current()
+            }, 500)
+        }
+
         const channel = supabase
-            .channel('mera_members_ops_realtime')
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'mera_members' }, () => {
-                void loadAll()
-            })
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'mera_member_stamp_claims' }, () => {
-                void loadAll()
-            })
+            .channel(`mera_members_ops_${Math.random().toString(36).slice(2, 8)}`)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'mera_members' }, scheduleReload)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'mera_member_stamp_claims' }, scheduleReload)
             .subscribe()
 
         return () => {
+            mounted = false
+            if (debounceTimer !== null) window.clearTimeout(debounceTimer)
             void supabase.removeChannel(channel)
         }
-    }, [loadAll])
+    }, [])
 
     const selectedMember = useMemo(
         () => members.find(m => m.id === selectedMemberId) ?? null,

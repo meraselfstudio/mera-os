@@ -1,8 +1,17 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react'
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createPOSClient } from '@mera/supabase'
 const supabase = createPOSClient()
-import { Clock, RefreshCw, CheckCircle2, Circle, AlertTriangle, Camera, XCircle, ArrowLeft, Download, LogIn } from 'lucide-react'
+import { Clock, RefreshCw, CheckCircle2, Circle, AlertTriangle, Camera, XCircle, ArrowLeft, LogIn } from 'lucide-react'
 import type { Crew, Attendance } from '@mera/supabase'
+import WeeklySchedulePanel from './WeeklySchedulePanel'
+import {
+    addDaysISO,
+    generateWeeklyScheduleFromHistory,
+    getMondayOfWeekISO,
+    getShiftMeta,
+    loadSavedSchedule,
+    type ScheduleEntry,
+} from './weeklyScheduleEngine'
 
 // ── Shift Definitions ─────────────────────────────────────────
 // Studio Shifts (Senin–Kamis 11.30–21.00, Jum'at–Minggu 08.30–21.00)
@@ -81,9 +90,10 @@ export function isCafeCrew(c?: Crew | { role?: string; nama?: string } | null): 
     return r.includes('cafe') || r.includes('hause') || r.includes('barista') || n === 'nona' || n === 'rara' || n === 'izza' || n === 'bhagas'
 }
 
-// ── Bonus Parameters ──────────────────────────────────────────
-const TARGET_WEEKDAY = 1_000_000
-const TARGET_WEEKEND = 1_500_000
+// ── Bonus Parameters (synced with Studio Recap Spreadsheet) ───
+// Rumus spreadsheet: IF(omset < 1_000_000, 0, 20_000 + QUOTIENT(omset - 1_000_000, 50_000) * 5_000)
+// Berlaku setiap hari (Weekday maupun Weekend), dibagi rata ke semua kru PRO yang bertugas hari itu.
+const TARGET_DAILY_OMSET = 1_000_000
 const GRACE_MINUTES = 10
 const PENALTY_PER_10MIN = 5_000
 
@@ -107,9 +117,8 @@ function calcPenalty(lateMin: number, isIntern: boolean): number {
 
 function calcDailyBonus(omset: number, crewCount: number): number {
     if (crewCount === 0) return 0
-    const target = isWeekendDay(new Date()) ? TARGET_WEEKEND : TARGET_WEEKDAY
-    if (omset < target) return 0
-    const over = omset - target
+    if (omset < TARGET_DAILY_OMSET) return 0
+    const over = omset - TARGET_DAILY_OMSET
     const total = 20_000 + Math.floor(over / 50_000) * 5_000
     return Math.floor(total / crewCount)
 }
@@ -320,55 +329,24 @@ async function uploadToDriveBackground(base64: string, filename: string, metadat
     }
 }
 
-// ── Export Intern PDF ─────────────────────────────────────────
-
-function exportInternPdf(attendance: Attendance[], crewList: Crew[]) {
-    const jsPDF = (window as any).jspdf.jsPDF
-    const doc = new jsPDF()
-    const interns = crewList.filter((c: any) => c.status_gaji === 'INTERN')
-    const internIds = new Set(interns.map(c => c.id))
-
-    // Filter attendance for interns only
-    const internAtt = attendance.filter(a => internIds.has(a.crew_id))
-
-    // Prepare table data
-    const tableData = internAtt.map(a => {
-        const crewName = crewList.find(c => c.id === a.crew_id)?.nama || 'Unknown'
-        const inTime = new Date(a.clock_in).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
-        const outTime = a.clock_out ? new Date(a.clock_out).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '-'
-        const date = new Date(a.clock_in).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })
-        return [
-            date,
-            crewName,
-            a.shift_type,
-            inTime,
-            outTime,
-            a.status === 'COMPLETED' ? 'Selesai' : 'Hadir'
-        ]
-    })
-
-    doc.setFontSize(16)
-    doc.text('Rekap Absen Magang', 14, 20)
-    doc.setFontSize(10)
-    doc.text(`Tanggal Cetak: ${new Date().toLocaleString('id-ID')}`, 14, 26)
-
-        ; (doc as any).autoTable({
-            startY: 32,
-            head: [['Tanggal', 'Nama', 'Shift', 'Clock In', 'Clock Out', 'Status']],
-            body: tableData,
-            theme: 'striped',
-            headStyles: { fillColor: [41, 128, 185] }
-        })
-
-    doc.save(`Rekap_Absen_Magang_${new Date().getTime()}.pdf`)
-}
-
 // ── Main Component ────────────────────────────────────────────
-export default function AttendanceBoard({ onLogout, onClockIn }: { onLogout?: () => void; onClockIn?: (crewId: string) => void } = {}) {
+export default function AttendanceBoard({
+    onLogout,
+    onClockIn,
+    scope = 'all',
+    defaultTeamFilter = 'all',
+}: {
+    onLogout?: () => void
+    onClockIn?: (crewId: string) => void
+    scope?: 'all' | 'studio' | 'cafe'
+    defaultTeamFilter?: 'all' | 'studio' | 'cafe' | 'intern'
+    hideTeamControls?: boolean
+} = {}) {
     const [crew, setCrew] = useState<Crew[]>([])
     const [attendance, setAttendance] = useState<Attendance[]>([])
+    const [historyAttendance, setHistoryAttendance] = useState<Attendance[]>([])
     const [loading, setLoading] = useState(true)
-    const [teamFilter, setTeamFilter] = useState<'all' | 'studio' | 'cafe' | 'intern'>('all')
+    const teamFilter = scope === 'cafe' ? 'cafe' : defaultTeamFilter
 
     // Modal states
     const [clockInTarget, setClockInTarget] = useState<Crew | null>(null)
@@ -387,13 +365,19 @@ export default function AttendanceBoard({ onLogout, onClockIn }: { onLogout?: ()
         const day = todayISO()
         const isoStart = wibDayToISOStart(day)
         const isoEnd = wibDayToISOEnd(day)
-        const [{ data: crewData }, { data: attData }] = await Promise.all([
+        const historySince = `${addDaysISO(day, -56)}T00:00:00+07:00`
+        const [{ data: crewData }, { data: attData }, { data: histData }] = await Promise.all([
             (supabase.from('crew') as any).select('*').eq('is_active', true).order('nama'),
             (supabase.from('attendance') as any)
                 .select('*')
                 .gte('clock_in', isoStart)
                 .lte('clock_in', isoEnd)
                 .order('clock_in', { ascending: false }),
+            (supabase.from('attendance') as any)
+                .select('id,crew_id,clock_in,clock_out,shift_type,status')
+                .gte('clock_in', historySince)
+                .order('clock_in', { ascending: false })
+                .limit(1000),
         ])
 
         // Deduplicate crew by lowercase name to ensure clean UI
@@ -409,192 +393,137 @@ export default function AttendanceBoard({ onLogout, onClockIn }: { onLogout?: ()
 
         setCrew(uniqueCrew)
         setAttendance((attData ?? []) as Attendance[])
+        setHistoryAttendance((histData ?? []) as Attendance[])
         setLoading(false)
     }, [])
 
+    const loadRef = useRef(load)
+    loadRef.current = load
+
     useEffect(() => {
-        load()
+        let mounted = true
+        let debounceTimer: number | null = null
+
+        void loadRef.current()
+
+        const scheduleReload = () => {
+            if (!mounted) return
+            if (debounceTimer !== null) window.clearTimeout(debounceTimer)
+            debounceTimer = window.setTimeout(() => {
+                debounceTimer = null
+                if (mounted) void loadRef.current()
+            }, 400)
+        }
+
         const ch = supabase
-            .channel('attendance-v3')
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance' }, () => load())
+            .channel(`attendance-v3-${Math.random().toString(36).slice(2, 8)}`)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance' }, scheduleReload)
             .subscribe()
-        return () => { supabase.removeChannel(ch) }
-    }, [load])
+
+        return () => {
+            mounted = false
+            if (debounceTimer !== null) window.clearTimeout(debounceTimer)
+            void supabase.removeChannel(ch)
+        }
+    }, [])
+
+    // Scope crew & attendance so Studio never sees Hause crew (and vice versa)
+    const scopedCrew = crew.filter(c => {
+        const isCafe = isCafeCrew(c)
+        if (scope === 'studio') return !isCafe
+        if (scope === 'cafe') return isCafe
+        return true
+    })
+    const scopedCrewIds = new Set(scopedCrew.map(c => c.id))
+    const scopedAttendance = attendance.filter(a => scopedCrewIds.has(a.crew_id))
 
     // Derived maps
     const activeAttByCrew = new Map<string, Attendance>()
     const completedAttByCrew = new Map<string, Attendance>()
-    attendance.forEach(a => {
+    scopedAttendance.forEach(a => {
         if (a.status === 'ACTIVE') activeAttByCrew.set(a.crew_id, a)
         else if (a.status === 'COMPLETED') completedAttByCrew.set(a.crew_id, a)
     })
-    const crewMap = new Map(crew.map(c => [c.id, c]))
 
-    const activeCount = attendance.filter(a => a.status === 'ACTIVE').length
-    const completedCount = attendance.filter(a => a.status === 'COMPLETED').length
-    const offCount = Math.max(0, crew.length - new Set(attendance.map(a => a.crew_id)).size)
-
-    const filteredCrew = crew.filter(c => {
-        const isIntern = (c as any).status_gaji === 'INTERN'
-        const isCafe = isCafeCrew(c)
-        if (teamFilter === 'cafe') return isCafe
-        if (teamFilter === 'intern') return isIntern
-        if (teamFilter === 'studio') return !isCafe && !isIntern
-        return true
-    })
+    const filteredCrew = scopedCrew
+        .filter(c => {
+            const isIntern = (c as any).status_gaji === 'INTERN'
+            const isCafe = isCafeCrew(c)
+            if (teamFilter === 'cafe') return isCafe
+            if (teamFilter === 'intern') return isIntern
+            if (teamFilter === 'studio') return !isCafe && !isIntern
+            return true
+        })
+        .sort((a, b) => {
+            const rank = (id: string) => (activeAttByCrew.has(id) ? 0 : completedAttByCrew.has(id) ? 2 : 1)
+            const diff = rank(a.id) - rank(b.id)
+            return diff !== 0 ? diff : a.nama.localeCompare(b.nama)
+        })
 
     const wibClock = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false }).replace(/\./g, ':')
+
+    // Derive today's planned shift per crew (unified Studio + Hause schedule)
+    const todayScheduleByCrew = useMemo(() => {
+        const map = new Map<string, ScheduleEntry>()
+        if (crew.length === 0) return map
+        const today = todayISO()
+        const monday = getMondayOfWeekISO(today)
+        const saved = loadSavedSchedule(monday)
+        const sched =
+            saved ??
+            generateWeeklyScheduleFromHistory({
+                crews: crew,
+                history: historyAttendance,
+                weekStartISO: monday,
+                historyDaysUsed: 56,
+            })
+        const todayDay = sched.days.find(d => d.dateISO === today)
+        todayDay?.entries.forEach(e => map.set(e.crewId, e))
+        return map
+    }, [crew, historyAttendance])
 
     if (loading) return (
         <div style={{ padding: 48, textAlign: 'center', color: 'var(--mera-text-tertiary)', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <div>
-                <p style={{ display: 'flex', justifyContent: 'center', marginBottom: 8 }}><Clock size={28} color="var(--mera-text-tertiary)" /></p>
-                <p>Memuat absensi kru…</p>
+                <p style={{ display: 'flex', justifyContent: 'center', marginBottom: 8 }}><Clock size={26} color="var(--mera-text-tertiary)" /></p>
+                <p style={{ fontSize: 13 }}>Memuat absensi kru…</p>
             </div>
         </div>
     )
 
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            {/* ── Top Control Bar: Live WIB Clock + Filters + Actions ── */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {/* ── Clean Compact Header Bar ───────────────────── */}
             <div
                 style={{
-                    background: 'var(--mera-surface)',
-                    border: '1px solid var(--mera-border)',
-                    borderRadius: 20,
-                    padding: '14px 18px',
-                    boxShadow: 'var(--mera-shadow-sm)',
                     display: 'flex',
                     alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: 12,
+                    padding: '2px 2px 6px',
+                    borderBottom: '1px solid var(--mera-border)',
                 }}
             >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                    <div
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+                    <span
                         style={{
-                            padding: '8px 14px',
-                            borderRadius: 14,
-                            background: 'var(--mera-accent-light)',
-                            border: '1px solid var(--mera-border)',
-                            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
                             fontSize: 20,
                             fontWeight: 800,
                             color: 'var(--mera-text-primary)',
-                            letterSpacing: '0.04em',
+                            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                            letterSpacing: '0.02em',
                         }}
                     >
                         {wibClock}
-                    </div>
-                    <div>
-                        <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--mera-text-primary)' }}>
-                            Absensi Kru Hari Ini
-                        </div>
-                        <div style={{ fontSize: 12, color: 'var(--mera-text-secondary)', marginTop: 1 }}>
-                            {now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
-                        </div>
-                    </div>
+                    </span>
+                    <span style={{ fontSize: 12.5, color: 'var(--mera-text-secondary)', fontWeight: 500 }}>
+                        {now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' })}
+                    </span>
                 </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    {/* Team Filter Pills */}
-                    <div style={{ display: 'inline-flex', background: 'var(--mera-surface-raised)', border: '1px solid var(--mera-border)', borderRadius: 11, padding: 3, gap: 3 }}>
-                        {(
-                            [
-                                ['all', 'Semua'],
-                                ['studio', 'Studio'],
-                                ['cafe', 'Méra Hause'],
-                                ['intern', 'Magang'],
-                            ] as const
-                        ).map(([key, label]) => (
-                            <button
-                                key={key}
-                                type="button"
-                                onClick={() => setTeamFilter(key)}
-                                style={{
-                                    border: 'none',
-                                    borderRadius: 8,
-                                    padding: '6px 11px',
-                                    fontSize: 11,
-                                    fontWeight: 700,
-                                    cursor: 'pointer',
-                                    background: teamFilter === key ? 'var(--mera-accent)' : 'transparent',
-                                    color: teamFilter === key ? '#FFF' : 'var(--mera-text-secondary)',
-                                }}
-                            >
-                                {label}
-                            </button>
-                        ))}
-                    </div>
-
-                    <button
-                        type="button"
-                        onClick={() => exportInternPdf(attendance, crew)}
-                        style={{
-                            padding: '8px 13px',
-                            fontSize: 12,
-                            fontWeight: 700,
-                            border: '1px solid var(--mera-border)',
-                            borderRadius: 11,
-                            background: 'var(--mera-surface-raised)',
-                            color: 'var(--mera-text-primary)',
-                            cursor: 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 6,
-                        }}
-                    >
-                        <Download size={13} /> PDF Magang
-                    </button>
-
-                    <button
-                        type="button"
-                        onClick={load}
-                        title="Refresh"
-                        style={{
-                            padding: 8,
-                            border: '1px solid var(--mera-border)',
-                            borderRadius: 11,
-                            background: 'var(--mera-surface-raised)',
-                            color: 'var(--mera-text-secondary)',
-                            cursor: 'pointer',
-                            display: 'inline-flex',
-                        }}
-                    >
-                        <RefreshCw size={14} />
-                    </button>
-                </div>
-            </div>
-
-            {/* ── 4 KPI Metric Cards ─────────────────────── */}
-            <div className="gc-kpi-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12 }}>
-                {[
-                    { label: 'Sedang Bertugas', val: activeCount, color: '#10B981', highlight: activeCount > 0 },
-                    { label: 'Shift Selesai', val: completedCount, color: '#3B82F6', highlight: false },
-                    { label: 'Belum Hadir / Off', val: offCount, color: 'var(--mera-text-secondary)', highlight: false },
-                    { label: 'Total Log Hari Ini', val: attendance.length, color: 'var(--mera-gold)', highlight: false },
-                ].map(s => (
-                    <div
-                        key={s.label}
-                        style={{
-                            background: s.highlight ? 'rgba(16,185,129,0.1)' : 'var(--mera-surface)',
-                            border: `1px solid ${s.highlight ? 'rgba(16,185,129,0.35)' : 'var(--mera-border)'}`,
-                            borderRadius: 18,
-                            padding: '14px 16px',
-                            boxShadow: 'var(--mera-shadow-sm)',
-                        }}
-                    >
-                        <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--mera-text-secondary)' }}>{s.label}</div>
-                        <div style={{ fontSize: 24, fontWeight: 800, color: s.color, marginTop: 4 }}>{s.val}</div>
-                    </div>
-                ))}
             </div>
 
             {/* ── Crew Cards Grid ────────────────────────── */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 14, paddingBottom: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 12, paddingBottom: 4 }}>
                 {filteredCrew.length === 0 && (
-                    <div style={{ gridColumn: '1/-1', textAlign: 'center', color: 'var(--mera-text-tertiary)', fontSize: 13, padding: 36, background: 'var(--mera-surface)', borderRadius: 18, border: '1px solid var(--mera-border)' }}>
+                    <div style={{ gridColumn: '1/-1', textAlign: 'center', color: 'var(--mera-text-tertiary)', fontSize: 13, padding: 36, background: 'var(--mera-surface)', borderRadius: 16, border: '1px solid var(--mera-border)' }}>
                         Tidak ada kru pada filter ini.
                     </div>
                 )}
@@ -612,167 +541,170 @@ export default function AttendanceBoard({ onLogout, onClockIn }: { onLogout?: ()
                             key={c.id}
                             className="pos-agenda-card"
                             style={{
-                                background: isWorking ? 'rgba(16,185,129,0.06)' : 'var(--mera-surface)',
-                                border: `1px solid ${isWorking ? 'rgba(16,185,129,0.4)' : 'var(--mera-border)'}`,
-                                borderLeft: `4px solid ${isWorking ? '#10B981' : isDone ? '#3B82F6' : 'var(--mera-border-strong)'}`,
-                                borderRadius: 18,
-                                padding: 16,
-                                boxShadow: 'var(--mera-shadow-sm)',
+                                background: isWorking ? 'rgba(16,185,129,0.05)' : 'var(--mera-surface)',
+                                border: `1px solid ${isWorking ? 'rgba(16,185,129,0.36)' : 'var(--mera-border)'}`,
+                                borderRadius: 16,
+                                padding: 14,
                                 display: 'flex',
                                 flexDirection: 'column',
                                 justifyContent: 'space-between',
                                 gap: 12,
                             }}
                         >
-                            {/* Top Row: Avatar + Name + Role Pills */}
+                            {/* Top Row: Avatar + Name + Compact Status Badge */}
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
                                     <div
                                         style={{
-                                            width: 44,
-                                            height: 44,
-                                            borderRadius: 14,
+                                            width: 40,
+                                            height: 40,
+                                            borderRadius: 12,
                                             background: isWorking
                                                 ? 'linear-gradient(135deg, #059669 0%, #10B981 100%)'
-                                                : isDone
-                                                ? 'var(--mera-surface-raised)'
-                                                : 'var(--mera-accent-light)',
+                                                : 'var(--mera-surface-raised)',
                                             color: isWorking ? '#FFF' : 'var(--mera-text-primary)',
                                             display: 'flex',
                                             alignItems: 'center',
                                             justifyContent: 'center',
                                             fontWeight: 800,
-                                            fontSize: 15,
+                                            fontSize: 13.5,
                                             flexShrink: 0,
-                                            border: isWorking ? '2px solid rgba(110,231,183,0.6)' : '1px solid var(--mera-border)',
+                                            border: isWorking ? 'none' : '1px solid var(--mera-border)',
                                         }}
                                     >
                                         {initials}
                                     </div>
                                     <div style={{ minWidth: 0 }}>
-                                        <div style={{ fontWeight: 800, fontSize: 15, color: 'var(--mera-text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                            {c.nama}
-                                        </div>
-                                        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center', marginTop: 3 }}>
-                                            <span
-                                                style={{
-                                                    fontSize: 10,
-                                                    fontWeight: 700,
-                                                    padding: '2px 7px',
-                                                    borderRadius: 999,
-                                                    background: isCafe ? 'rgba(217,119,6,0.16)' : 'var(--mera-surface-raised)',
-                                                    color: isCafe ? '#D97706' : 'var(--mera-text-secondary)',
-                                                }}
-                                            >
-                                                {isCafe ? '☕ Méra Hause' : c.role}
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                            <span style={{ fontWeight: 700, fontSize: 14.5, color: 'var(--mera-text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                                {c.nama}
                                             </span>
                                             {isIntern && (
-                                                <span style={{ fontSize: 10, fontWeight: 800, color: '#3B82F6', background: 'rgba(59,130,246,0.14)', padding: '2px 7px', borderRadius: 999 }}>
-                                                    Intern
+                                                <span style={{ fontSize: 10, fontWeight: 700, color: '#3B82F6', background: 'rgba(59,130,246,0.12)', padding: '1px 6px', borderRadius: 999, flexShrink: 0 }}>
+                                                    Magang
                                                 </span>
                                             )}
+                                            {scope === 'all' && isCafe && (
+                                                <span style={{ fontSize: 10, fontWeight: 700, color: '#D97706', background: 'rgba(217,119,6,0.14)', padding: '1px 6px', borderRadius: 999, flexShrink: 0 }}>
+                                                    Hause
+                                                </span>
+                                            )}
+                                        </div>
+                                        <div
+                                            style={{
+                                                fontSize: 11.5,
+                                                marginTop: 2,
+                                                color: isWorking ? '#10B981' : isDone ? '#3B82F6' : 'var(--mera-text-tertiary)',
+                                                fontWeight: isWorking || isDone ? 600 : 400,
+                                                whiteSpace: 'nowrap',
+                                                overflow: 'hidden',
+                                                textOverflow: 'ellipsis',
+                                            }}
+                                        >
+                                            {isWorking && activeAtt
+                                                ? `In ${fmtTime(activeAtt.clock_in)} · ${activeAtt.shift_type}`
+                                                : isDone && doneAtt
+                                                ? `${fmtTime(doneAtt.clock_in)}–${fmtTime(doneAtt.clock_out)} · ${doneAtt.shift_type}`
+                                                : (() => {
+                                                    const sched = todayScheduleByCrew.get(c.id)
+                                                    if (!sched) return 'Belum absen · Jadwal Off'
+                                                    const m = getShiftMeta(sched.shiftKey)
+                                                    return `Jadwal: ${m?.shortLabel ?? sched.shiftKey} (${m?.hours ?? ''})`
+                                                })()}
                                         </div>
                                     </div>
                                 </div>
 
-                                {isWorking ? (
-                                    <CheckCircle2 size={18} color="#10B981" style={{ flexShrink: 0 }} />
-                                ) : isDone ? (
-                                    <CheckCircle2 size={18} color="#3B82F6" style={{ flexShrink: 0 }} />
-                                ) : (
-                                    <Circle size={18} color="var(--mera-border-strong)" style={{ flexShrink: 0 }} />
-                                )}
+                                <span
+                                    style={{
+                                        fontSize: 10.5,
+                                        fontWeight: 700,
+                                        padding: '3px 8px',
+                                        borderRadius: 999,
+                                        flexShrink: 0,
+                                        background: isWorking
+                                            ? 'rgba(16,185,129,0.14)'
+                                            : isDone
+                                            ? 'rgba(59,130,246,0.12)'
+                                            : 'var(--mera-surface-raised)',
+                                        color: isWorking
+                                            ? '#10B981'
+                                            : isDone
+                                            ? '#3B82F6'
+                                            : 'var(--mera-text-tertiary)',
+                                    }}
+                                >
+                                    {isWorking ? 'Bertugas' : isDone ? 'Selesai' : 'Off'}
+                                </span>
                             </div>
 
-                            {/* Status Info Box */}
-                            <div
-                                style={{
-                                    background: 'var(--mera-surface-raised)',
-                                    borderRadius: 12,
-                                    padding: '10px 12px',
-                                    fontSize: 12,
-                                    border: '1px solid var(--mera-border)',
-                                }}
-                            >
-                                {isWorking && activeAtt ? (
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                            <span style={{ color: '#10B981', fontWeight: 800 }}>● Bertugas</span>
-                                            <span style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontWeight: 700, color: 'var(--mera-text-primary)' }}>
-                                                In {fmtTime(activeAtt.clock_in)}
-                                            </span>
-                                        </div>
-                                        <div style={{ fontSize: 11, color: 'var(--mera-text-secondary)' }}>{activeAtt.shift_type}</div>
-                                        {activeAtt.late_minutes > 0 && (
-                                            <div style={{ fontSize: 11, color: '#D97706', fontWeight: 600, marginTop: 2 }}>
-                                                <AlertTriangle size={11} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 4 }} />
-                                                Telat {activeAtt.late_minutes} mnt ({isIntern ? 'Intern Rp 0' : `−${fmtRp(activeAtt.penalty_amount)}`})
-                                            </div>
-                                        )}
-                                    </div>
-                                ) : isDone && doneAtt ? (
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                            <span style={{ color: '#3B82F6', fontWeight: 800 }}>✓ Shift Selesai</span>
-                                            <span style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 11, color: 'var(--mera-text-secondary)' }}>
-                                                {fmtTime(doneAtt.clock_in)} – {fmtTime(doneAtt.clock_out)}
-                                            </span>
-                                        </div>
-                                        <div style={{ fontSize: 11, color: 'var(--mera-text-secondary)' }}>{doneAtt.shift_type}</div>
-                                    </div>
-                                ) : (
-                                    <div style={{ color: 'var(--mera-text-tertiary)', fontSize: 12 }}>
-                                        Belum Clock-In hari ini
-                                    </div>
-                                )}
-                            </div>
+                            {/* Late Warning (only if applicable) */}
+                            {isWorking && activeAtt && activeAtt.late_minutes > 0 && (
+                                <div
+                                    style={{
+                                        fontSize: 11,
+                                        color: '#D97706',
+                                        fontWeight: 600,
+                                        background: 'rgba(245,158,11,0.1)',
+                                        borderRadius: 8,
+                                        padding: '5px 8px',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: 5,
+                                    }}
+                                >
+                                    <AlertTriangle size={12} style={{ flexShrink: 0 }} />
+                                    <span>Telat {activeAtt.late_minutes} mnt ({isIntern ? 'Intern Rp 0' : `−${fmtRp(activeAtt.penalty_amount)}`})</span>
+                                </div>
+                            )}
 
                             {/* Action Buttons */}
                             {isWorking && activeAtt ? (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                <div style={{ display: 'flex', gap: 7 }}>
                                     {onClockIn && (
                                         <button
                                             type="button"
                                             onClick={() => onClockIn(c.id)}
                                             style={{
-                                                width: '100%',
-                                                padding: '9px 12px',
+                                                flex: 1,
+                                                padding: '8px 10px',
                                                 fontSize: 12,
-                                                fontWeight: 800,
-                                                background: 'linear-gradient(135deg, var(--mera-accent) 0%, var(--mera-accent-bright) 100%)',
+                                                fontWeight: 700,
+                                                background: 'var(--mera-accent)',
                                                 color: '#FFF',
                                                 border: 'none',
-                                                borderRadius: 11,
+                                                borderRadius: 10,
                                                 cursor: 'pointer',
                                                 display: 'flex',
                                                 alignItems: 'center',
                                                 justifyContent: 'center',
-                                                gap: 6,
+                                                gap: 5,
                                             }}
                                         >
-                                            <LogIn size={14} /> {isCafe ? 'Masuk Member Management' : 'Masuk POS Dashboard'}
+                                            <LogIn size={13} /> Masuk POS
                                         </button>
                                     )}
                                     <button
                                         type="button"
                                         onClick={() => setClockOutTarget({ crew: c, att: activeAtt })}
                                         style={{
-                                            width: '100%',
-                                            padding: '8px 12px',
+                                            flex: onClockIn ? 0 : 1,
+                                            padding: '8px 11px',
                                             fontSize: 12,
-                                            fontWeight: 700,
+                                            fontWeight: 600,
                                             background: 'var(--mera-surface-raised)',
                                             color: 'var(--mera-text-primary)',
                                             border: '1px solid var(--mera-border-strong)',
-                                            borderRadius: 11,
+                                            borderRadius: 10,
                                             cursor: 'pointer',
                                             display: 'flex',
                                             alignItems: 'center',
                                             justifyContent: 'center',
-                                            gap: 6,
+                                            gap: 5,
+                                            whiteSpace: 'nowrap',
                                         }}
                                     >
-                                        <Camera size={14} /> Clock Out / Selesai Shift
+                                        <Camera size={13} /> Clock Out
                                     </button>
                                 </div>
                             ) : !isDone ? (
@@ -781,22 +713,21 @@ export default function AttendanceBoard({ onLogout, onClockIn }: { onLogout?: ()
                                     onClick={() => setClockInTarget(c)}
                                     style={{
                                         width: '100%',
-                                        padding: '10px 12px',
+                                        padding: '9px 12px',
                                         fontSize: 12,
-                                        fontWeight: 800,
-                                        background: 'linear-gradient(135deg, var(--mera-accent) 0%, var(--mera-accent-bright) 100%)',
+                                        fontWeight: 700,
+                                        background: 'var(--mera-accent)',
                                         color: '#FFF',
                                         border: 'none',
-                                        borderRadius: 11,
+                                        borderRadius: 10,
                                         cursor: 'pointer',
                                         display: 'flex',
                                         alignItems: 'center',
                                         justifyContent: 'center',
                                         gap: 6,
-                                        boxShadow: '0 6px 16px rgba(98,33,40,0.28)',
                                     }}
                                 >
-                                    <Camera size={14} /> {isCafe ? 'Clock In Absensi' : 'Clock In & Login'}
+                                    <Camera size={13} /> {onClockIn ? 'Clock In & Masuk' : 'Clock In'}
                                 </button>
                             ) : null}
                         </div>
@@ -804,11 +735,20 @@ export default function AttendanceBoard({ onLogout, onClockIn }: { onLogout?: ()
                 })}
             </div>
 
+            {/* ── Jadwal Mingguan & Piket (Langsung di Bawah Crew Card) ── */}
+            <div style={{ paddingBottom: 18 }}>
+                <WeeklySchedulePanel
+                    crews={crew}
+                    externalHistory={historyAttendance}
+                />
+            </div>
+
             {/* ── Clock-In Modal ─────────────────────────── */}
             {clockInTarget && (
                 <ClockInModal
                     crew={clockInTarget}
                     attendance={attendance}
+                    suggestedShift={todayScheduleByCrew.get(clockInTarget.id)?.shiftKey ?? null}
                     onClose={() => setClockInTarget(null)}
                     onDone={() => {
                         const targetId = clockInTarget.id
@@ -840,23 +780,29 @@ export default function AttendanceBoard({ onLogout, onClockIn }: { onLogout?: ()
 // ─────────────────────────────────────────────────────────────
 // Clock-In Modal
 // ─────────────────────────────────────────────────────────────
-function ClockInModal({ crew, attendance, onClose, onDone }: {
+function ClockInModal({ crew, attendance, suggestedShift = null, onClose, onDone }: {
     crew: Crew
     attendance: Attendance[]
+    suggestedShift?: ShiftKey | null
     onClose: () => void
     onDone: () => void
 }) {
-    const [selectedShift, setSelectedShift] = useState<ShiftKey | null>(null)
-    const [photoData, setPhotoData] = useState<string | null>(null)
-    const [saving, setSaving] = useState(false)
-    const [saveError, setSaveError] = useState<string | null>(null)
-    const cam = useCamera()
-
     const isIntern = (crew as any).status_gaji === 'INTERN'
     const isCafe = isCafeCrew(crew)
     const nowDay = new Date().getDay()
     const shiftPool = isCafe ? CAFE_SHIFTS : STUDIO_SHIFTS
     const availableShifts = shiftPool.filter(s => s.days.includes(nowDay))
+    const initialShift =
+        suggestedShift && availableShifts.some(s => s.key === suggestedShift)
+            ? suggestedShift
+            : null
+
+    const [selectedShift, setSelectedShift] = useState<ShiftKey | null>(initialShift)
+    const [photoData, setPhotoData] = useState<string | null>(null)
+    const [saving, setSaving] = useState(false)
+    const [saveError, setSaveError] = useState<string | null>(null)
+    const cam = useCamera()
+
     const shift = ALL_SHIFTS.find(s => s.key === selectedShift)
 
     const lateMin = shift ? calcLateMinutes(new Date().toISOString(), shift) : 0
@@ -1050,19 +996,27 @@ function ClockOutModal({ crew, att, attendance, crew_list, onClose, onDone }: {
         const c = crew_list.find(cr => cr.id === a.crew_id)
         return isCafeCrew(c)
     })
+    const uniqueCafeCrewsToday = new Set(cafeAttToday.map(a => a.crew_id)).size
     // Rule: jika 1 hari yang absen hanya 1 orang, crew yang bertugas mendapat 75.000/hari
-    const isSoloCafe = isCafe && (cafeAttToday.length <= 1)
-    const effectiveBaseRate = isSoloCafe && att.base_rate < 75_000 ? 75_000 : att.base_rate
+    const isSoloCafe = isCafe && uniqueCafeCrewsToday <= 1
 
-    // Calculate bonus for studio crew member only
-    const studioNonInternToday = attendance.filter(a => {
+    // Studio PRO attendance today (matches Spreadsheet Calc_Data!P2:S2)
+    const studioProAttToday = attendance.filter(a => {
         const c = crew_list.find(cr => cr.id === a.crew_id)
         return (c as any)?.status_gaji !== 'INTERN' && !isCafeCrew(c)
-    }).length
+    })
+    const studioProCountToday = new Set(studioProAttToday.map(a => a.crew_id)).size
+    const isWeekendShift = isWeekendDay(new Date(att.clock_in))
+    // Spreadsheet rule: Weekend (Fri-Sun) 1 crew -> Rp 100.000, 2 crew -> Rp 35.000; Weekday (Mon-Thu) -> Rp 75.000
+    const isSoloWeekendStudio = !isCafe && !isIntern && isWeekendShift && studioProCountToday === 1
+    const effectiveBaseRate = isSoloCafe && att.base_rate < 75_000
+        ? 75_000
+        : isSoloWeekendStudio && att.base_rate < 100_000
+        ? 100_000
+        : att.base_rate
 
-    const bonus = !isCafe && omset && !isIntern ? calcDailyBonus(omset.total, studioNonInternToday) : 0
-    const net = isIntern ? 0 : effectiveBaseRate - att.penalty_amount + bonus
-    const target = isWeekendDay(new Date()) ? TARGET_WEEKEND : TARGET_WEEKDAY
+    const bonus = !isCafe && omset && !isIntern ? calcDailyBonus(omset.total, studioProCountToday) : 0
+    const target = TARGET_DAILY_OMSET
 
     const handleCapture = () => {
         const data = cam.capture({
@@ -1103,18 +1057,32 @@ function ClockOutModal({ crew, att, attendance, crew_list, onClose, onDone }: {
         }
 
         const updatePayload: any = {
-            clock_out: photoUrl ? new Date().toISOString() : new Date().toISOString(),
+            clock_out: new Date().toISOString(),
             status: 'COMPLETED',
             bonus_amount: isIntern || isCafe ? 0 : bonus,
             photo_out_url: photoUrl,
         }
         if (isSoloCafe && att.base_rate < 75_000) {
             updatePayload.base_rate = 75_000
+        } else if (isSoloWeekendStudio && att.base_rate < 100_000) {
+            updatePayload.base_rate = 100_000
         }
 
         const { error } = await (supabase.from('attendance') as any)
             .update(updatePayload)
             .eq('id', att.id)
+
+        // Sync fair daily bonus to all other Studio PRO crew who worked today (e.g. Shift 1 who already clocked out)
+        if (!error && !isCafe && !isIntern && studioProAttToday.length > 1) {
+            const otherIds = studioProAttToday
+                .filter(a => a.id !== att.id)
+                .map(a => a.id)
+            if (otherIds.length > 0) {
+                await (supabase.from('attendance') as any)
+                    .update({ bonus_amount: bonus })
+                    .in('id', otherIds)
+            }
+        }
 
         setSaving(false)
         if (error) { setSaveError(error.message) } else { onDone(!isIntern) }
@@ -1148,7 +1116,7 @@ function ClockOutModal({ crew, att, attendance, crew_list, onClose, onDone }: {
                             </div>
                             <div style={{ marginTop: 10 }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                                    <span style={{ fontSize: 10, color: 'var(--mera-text-tertiary)' }}>Target {isWeekendDay(new Date()) ? 'Weekend' : 'Weekday'}</span>
+                                    <span style={{ fontSize: 10, color: 'var(--mera-text-tertiary)' }}>Target Omset Harian</span>
                                     <span style={{ fontSize: 10, color: 'var(--mera-text-tertiary)' }}>{fmtRp(target)}</span>
                                 </div>
                                 <div style={{ height: 6, background: 'rgba(255,255,255,0.08)', borderRadius: 3, overflow: 'hidden' }}>
@@ -1157,7 +1125,7 @@ function ClockOutModal({ crew, att, attendance, crew_list, onClose, onDone }: {
                             </div>
                             {omset.total >= target && (
                                 <p style={{ fontSize: 11, marginTop: 8, color: 'var(--mera-success)', fontWeight: 700 }}>
-                                    <CheckCircle2 size={14} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 4 }} /> Target tercapai!
+                                    <CheckCircle2 size={14} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 4 }} /> Target tercapai! Bonus per kru: {fmtRp(bonus)}
                                 </p>
                             )}
                         </>

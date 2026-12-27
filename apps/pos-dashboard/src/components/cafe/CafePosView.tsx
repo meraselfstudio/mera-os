@@ -14,7 +14,6 @@ import {
   CheckCircle2,
   Users,
   ChevronRight,
-  TrendingUp,
   CreditCard,
   Banknote,
   LogOut,
@@ -22,14 +21,55 @@ import {
   FileText,
   AlertCircle,
   Tag,
-  Wallet,
   Lock,
-  Calendar,
-  Send,
-  Copy,
   Check,
+  Settings,
+  Award,
+  X,
 } from 'lucide-react'
+import './cafePos.css'
 import { createPOSClient } from '@mera/supabase'
+const normalizeMenuKey = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '')
+
+const RECIPE_IMAGE_MAP: Record<string, string> = (() => {
+  const map: Record<string, string> = {
+    kopisusu: '/recipes/kopi-susu-mera.webp',
+    kopisusubotol: '/recipes/kopi-susu-mera.webp',
+    butterscotchbotol: '/recipes/butterscotch.webp',
+    greentealattebotol: '/recipes/matcha-latte.webp',
+    tiramisu: '/recipes/tiramisu-latte.webp',
+    cheesybechamelbeef: '/recipes/cheese-bechamel-beef.webp',
+    spicychickencreperoll: '/recipes/spicy-chicken-crepe-rol.webp',
+    potatofriends: '/recipes/potato-friends.webp',
+    blueberrycheesecake: '/recipes/blueberry-cheese-cake.webp',
+    burntcheesecake: '/recipes/burnt-cheese-cake.webp',
+    londonchococake: '/recipes/london-choco-cake.webp',
+    chococrunchytwisted: '/recipes/choco-crunchy-twisted.webp',
+    icebergcheesecake: '/recipes/iceberg-cheese-cake.webp',
+  }
+  for (const r of HAUSE_RECIPE_CARDS) {
+    if (r.image_url) {
+      map[normalizeMenuKey(r.title)] = r.image_url
+    }
+  }
+  return map
+})()
+
+const getProductThumbUrl = (prod: CafeProduct): string | null => {
+  if (prod.image_url) return prod.image_url
+  const key = normalizeMenuKey(prod.name)
+  if (RECIPE_IMAGE_MAP[key]) return RECIPE_IMAGE_MAP[key]
+  for (const [k, url] of Object.entries(RECIPE_IMAGE_MAP)) {
+    if (k.length >= 5 && (key.includes(k) || k.includes(key))) return url
+  }
+  return null
+}
+
 const supabase = createPOSClient()
 import type {
   CafeCategory,
@@ -41,10 +81,19 @@ import type {
   CafePaymentMethod,
 } from './types'
 import { DEFAULT_CAFE_CATEGORIES, DEFAULT_CAFE_PRODUCTS } from './defaultMenu'
-import { bluetoothPrinter, type BluetoothPrinterState, type CafeRecapPrintData } from './bluetoothPrinter'
+import { bluetoothPrinter, type BluetoothPrinterState } from './bluetoothPrinter'
 import { CafeCheckoutModal } from './CafeCheckoutModal'
 import { CafeReceipt } from './CafeReceipt'
-import { CafeClosingReceipt } from './CafeClosingReceipt'
+import { deductStockForOrder, restoreStockForVoidedOrder } from './cafeStockSync'
+import { HAUSE_RECIPE_CARDS } from './hauseRecipesData'
+import {
+  awardHauseStampForOrder,
+  calcHauseStampReward,
+  fetchActiveHauseMembers,
+  HAUSE_STAMP_1_MIN,
+  HAUSE_STAMP_TARGET,
+  type PosMemberLite,
+} from './cafeMemberSync'
 import { NativePrinterPickerModal } from './NativePrinterPickerModal'
 
 export interface CafeExpense {
@@ -62,10 +111,28 @@ interface CafePosViewProps {
   cashierId?: string
   role?: 'owner' | 'crew' | null
   onOpenAttendance?: () => void
+  onOpenSettings?: () => void
   onLogout?: () => void
 }
 
-type CafeSubTab = 'kasir' | 'open_bills' | 'history' | 'expenses' | 'recap'
+type CafeSubTab = 'kasir' | 'open_bills' | 'history'
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function isUuid(val?: string | null): val is string {
+  return typeof val === 'string' && UUID_RE.test(val)
+}
+
+function generateUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0
+    const v = c === 'x' ? r : (r & 0x3) | 0x8
+    return v.toString(16)
+  })
+}
 
 export function getWibDate(date = new Date()): string {
   const wib = new Date(date.getTime() + 7 * 60 * 60 * 1000)
@@ -87,15 +154,35 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
   cashierName = 'Kasir Méra Hause',
   cashierId,
   role = 'crew',
-  onOpenAttendance,
-  onLogout,
+  onOpenSettings,
 }) => {
   // Navigation & Sub-tabs
   const [activeTab, setActiveTab] = useState<CafeSubTab>('kasir')
+  const [mobileCartOpen, setMobileCartOpen] = useState(false)
+  const [preferredPayMethod, setPreferredPayMethod] = useState<CafePaymentMethod>('CASH')
 
-  // Date Selection for Finance Recap (Defaults to today in WIB)
-  const [selectedRecapDate, setSelectedRecapDate] = useState<string>(() => getWibDate())
-  const [closingReceiptModal, setClosingReceiptModal] = useState<CafeRecapPrintData | null>(null)
+  // Méra Member Card attachment in Cart
+  const [memberSearch, setMemberSearch] = useState('')
+  const [allMembers, setAllMembers] = useState<PosMemberLite[]>([])
+  const [memberDropdownOpen, setMemberDropdownOpen] = useState(false)
+  const [selectedMember, setSelectedMember] = useState<PosMemberLite | null>(null)
+
+  useEffect(() => {
+    fetchActiveHauseMembers().then((rows) => setAllMembers(rows))
+  }, [])
+
+  const filteredMembers = useMemo(() => {
+    const q = memberSearch.trim().toLowerCase()
+    if (!q) return allMembers.slice(0, 20)
+    return allMembers
+      .filter(
+        (m) =>
+          (m.full_name || '').toLowerCase().includes(q) ||
+          (m.member_code || '').toLowerCase().includes(q) ||
+          (m.instagram_handle || '').toLowerCase().includes(q)
+      )
+      .slice(0, 20)
+  }, [allMembers, memberSearch])
 
   // Categories & Products
   const [categories, setCategories] = useState<CafeCategory[]>(DEFAULT_CAFE_CATEGORIES)
@@ -113,13 +200,16 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
   const [editingNoteItemId, setEditingNoteItemId] = useState<string | null>(null)
   const [itemNoteInput, setItemNoteInput] = useState<string>('')
 
-  // Orders State (Stored in Supabase + local cache fallback)
+  // Orders State (Stored in Supabase + local cache fallback, purging legacy non-UUID test entries)
   const [orders, setOrders] = useState<CafeOrder[]>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('mera_cafe_orders_cache')
       if (saved) {
         try {
-          return JSON.parse(saved)
+          const parsed = JSON.parse(saved)
+          if (Array.isArray(parsed)) {
+            return parsed.filter((o: CafeOrder) => isUuid(o?.id))
+          }
         } catch {
           // ignore
         }
@@ -127,34 +217,64 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
     }
     return []
   })
-
-  // Expenses State (Stored in Supabase + local cache fallback)
-  const [expenses, setExpenses] = useState<CafeExpense[]>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('mera_cafe_expenses_cache')
-      if (saved) {
-        try {
-          return JSON.parse(saved)
-        } catch {
-          // ignore
-        }
-      }
-    }
-    return []
-  })
-
-  // Expense Form State
-  const [expenseKeterangan, setExpenseKeterangan] = useState<string>('')
-  const [expenseJumlah, setExpenseJumlah] = useState<string>('')
-  const [expenseKategori, setExpenseKategori] = useState<string>('Cafe: Bahan Baku')
-  const [expenseMetode, setExpenseMetode] = useState<'CASH' | 'QRIS'>('CASH')
-  const [expenseSubmitting, setExpenseSubmitting] = useState<boolean>(false)
 
   // Modals & UI States
   const [checkoutOrder, setCheckoutOrder] = useState<CafeOrder | null>(null)
   const [reprintOrder, setReprintOrder] = useState<CafeOrder | null>(null)
+  const [reprintMode, setReprintMode] = useState<'customer' | 'checker'>('customer')
+  const [voidTarget, setVoidTarget] = useState<{
+    id: string
+    orderNumber: string
+    type: 'PAID' | 'OPEN_BILL'
+    requestedBy?: string
+  } | null>(null)
+  const [voidPin, setVoidPin] = useState('')
+  const [voidReason, setVoidReason] = useState('')
+  const [voidError, setVoidError] = useState('')
+  const [voidProcessing, setVoidProcessing] = useState(false)
+  const [voidRequestTarget, setVoidRequestTarget] = useState<CafeOrder | null>(null)
+  const [voidRequestReason, setVoidRequestReason] = useState('')
+  const [voidRequestSubmitting, setVoidRequestSubmitting] = useState(false)
   const [btState, setBtState] = useState<BluetoothPrinterState>(bluetoothPrinter.state)
   const [toastMessage, setToastMessage] = useState<string | null>(null)
+
+  const parseVoidRequest = (
+    notes?: string | null
+  ): { by: string; at: string; reason: string } | null => {
+    if (!notes) return null
+    const m = notes.match(/\[AJUKAN_VOID\|([^|\]]+)\|([^|\]]+)\|([^\]]+)\]/)
+    if (!m) return null
+    return { by: m[1], at: m[2], reason: m[3] }
+  }
+
+  const stripVoidRequest = (notes?: string | null): string => {
+    if (!notes) return ''
+    return notes
+      .replace(/\s*\|\s*\[AJUKAN_VOID\|[^\]]+\]/g, '')
+      .replace(/\[AJUKAN_VOID\|[^\]]+\]\s*\|\s*/g, '')
+      .replace(/\[AJUKAN_VOID\|[^\]]+\]/g, '')
+      .trim()
+  }
+
+  const verifyOwnerPin = async (pin: string): Promise<{ ok: boolean; error?: string }> => {
+    const expectedHash = (import.meta.env.VITE_OWNER_PIN_HASH ?? '').trim()
+    if (!expectedHash) {
+      return { ok: false, error: 'PIN Owner belum dikonfigurasi di sistem.' }
+    }
+    const cleanPin = pin.trim()
+    if (!cleanPin) {
+      return { ok: false, error: 'Masukkan PIN Owner terlebih dahulu.' }
+    }
+    const data = new TextEncoder().encode(cleanPin)
+    const hashBuf = await crypto.subtle.digest('SHA-256', data)
+    const hashHex = Array.from(new Uint8Array(hashBuf))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('')
+    if (hashHex !== expectedHash) {
+      return { ok: false, error: 'PIN Owner salah. Akses void ditolak.' }
+    }
+    return { ok: true }
+  }
 
   const showToast = (msg: string) => {
     setToastMessage(msg)
@@ -176,30 +296,21 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
     }
   }, [orders])
 
-  // Save expenses to local cache whenever updated
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('mera_cafe_expenses_cache', JSON.stringify(expenses))
-    }
-  }, [expenses])
-
-  // Try fetching products, orders & expenses from Supabase
+  // Try fetching products & orders from Supabase
   useEffect(() => {
     const fetchSupabaseData = async () => {
       try {
-        const [{ data: catData }, { data: prodData }, { data: ordData }, { data: expData }] = await Promise.all([
-          supabase.from('cafe_categories').select('*').order('sort_order'),
-          supabase.from('cafe_products').select('*').order('sort_order'),
+        const [{ data: catData }, { data: prodData }, { data: ordData, error: ordErr }] = await Promise.all([
+          supabase.from('cafe_categories').select('*').eq('is_active', true).order('sort_order'),
+          supabase.from('cafe_products').select('*').eq('is_available', true).order('sort_order'),
           supabase.from('cafe_orders').select('*, items:cafe_order_items(*)').order('created_at', { ascending: false }).limit(100),
-          supabase.from('expenses').select('*').or(`kategori.ilike.Cafe%,keterangan.ilike.%[Méra Hause]%,keterangan.ilike.%[Nona]%,keterangan.ilike.%[Rara]%,keterangan.ilike.%[Izza]%,keterangan.ilike.%[Bhagas]%`).order('tanggal', { ascending: false }).order('created_at', { ascending: false }).limit(100),
         ])
 
         if (catData && catData.length > 0) setCategories(catData as CafeCategory[])
         if (prodData && prodData.length > 0) setProducts(prodData as CafeProduct[])
-        if (ordData && ordData.length > 0) setOrders(ordData as CafeOrder[])
-        if (expData && expData.length > 0) setExpenses(expData as CafeExpense[])
+        if (!ordErr && Array.isArray(ordData)) setOrders(ordData as CafeOrder[])
       } catch (err) {
-        console.log('Using local fallback cafe catalog / expenses:', err)
+        console.log('Using local fallback cafe catalog:', err)
       }
     }
     fetchSupabaseData()
@@ -228,7 +339,9 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
 
   const effectiveDiscount = useMemo(() => {
     if (discountPercent > 0) {
-      return Math.round((cartSubtotal * discountPercent) / 100)
+      const rawTotal = cartSubtotal - Math.round((cartSubtotal * discountPercent) / 100)
+      const roundedTotal = Math.round(rawTotal / 1000) * 1000
+      return Math.max(0, cartSubtotal - roundedTotal)
     }
     return discountNominal
   }, [cartSubtotal, discountPercent, discountNominal])
@@ -297,6 +410,9 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
     setCustomerName('')
     setDiscountNominal(0)
     setDiscountPercent(0)
+    setSelectedMember(null)
+    setMemberSearch('')
+    setMemberDropdownOpen(false)
   }
 
   const handleSaveItemNote = (productId: string) => {
@@ -325,7 +441,7 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
     if (cart.length === 0) return
 
     const newOrder: CafeOrder = {
-      id: `ord-${Date.now()}`,
+      id: generateUuid(),
       order_number: generateOrderNumber(),
       order_type: orderType,
       table_number: tableNumber.trim() || null,
@@ -341,6 +457,14 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
       cashier_id: cashierId || null,
       cashier_name: cashierName,
       created_at: new Date().toISOString(),
+      member_code: selectedMember?.member_code || null,
+      member_name: selectedMember?.full_name || null,
+      member_stamps_after: selectedMember
+        ? Math.min(
+            HAUSE_STAMP_TARGET,
+            (Number(selectedMember.hause_stamps) || 0) + calcHauseStampReward(cartTotal)
+          )
+        : null,
       items: cart.map((c) => ({
         id: `item-${Date.now()}-${Math.random()}`,
         product_id: c.product.id,
@@ -358,7 +482,7 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
 
     // Attempt saving to Supabase
     try {
-      await (supabase.from('cafe_orders') as any).insert({
+      const { error: ordErr } = await (supabase.from('cafe_orders') as any).insert({
         id: newOrder.id,
         order_number: newOrder.order_number,
         order_type: newOrder.order_type,
@@ -369,14 +493,16 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
         discount_type: newOrder.discount_type,
         total_amount: newOrder.total_amount,
         status: newOrder.status,
-        cashier_id: newOrder.cashier_id,
+        cashier_id: isUuid(newOrder.cashier_id) ? newOrder.cashier_id : null,
         cashier_name: newOrder.cashier_name,
       })
-      if (newOrder.items && newOrder.items.length > 0) {
-        await (supabase.from('cafe_order_items') as any).insert(
+      if (ordErr) {
+        console.error('[POS] Failed saving open bill to Supabase:', ordErr)
+      } else if (newOrder.items && newOrder.items.length > 0) {
+        const { error: itemErr } = await (supabase.from('cafe_order_items') as any).insert(
           newOrder.items.map((it) => ({
             order_id: newOrder.id,
-            product_id: it.product_id,
+            product_id: isUuid(it.product_id) ? it.product_id : null,
             product_name: it.product_name,
             price: it.price,
             quantity: it.quantity,
@@ -384,9 +510,10 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
             subtotal: it.subtotal,
           }))
         )
+        if (itemErr) console.error('[POS] Failed saving open bill items:', itemErr)
       }
-    } catch {
-      // ignore
+    } catch (err) {
+      console.error('[POS] Error saving open bill:', err)
     }
   }
 
@@ -395,7 +522,7 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
     if (cart.length === 0) return
 
     const pendingOrder: CafeOrder = {
-      id: `ord-${Date.now()}`,
+      id: generateUuid(),
       order_number: generateOrderNumber(),
       order_type: orderType,
       table_number: tableNumber.trim() || null,
@@ -404,13 +531,21 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
       discount_amount: effectiveDiscount,
       discount_type: discountPercent > 0 ? 'PERCENT' : discountNominal > 0 ? 'NOMINAL' : 'NONE',
       total_amount: cartTotal,
-      payment_method: 'CASH',
+      payment_method: preferredPayMethod,
       cash_tendered: cartTotal,
       change_amount: 0,
       status: 'OPEN_BILL',
       cashier_id: cashierId || null,
       cashier_name: cashierName,
       created_at: new Date().toISOString(),
+      member_code: selectedMember?.member_code || null,
+      member_name: selectedMember?.full_name || null,
+      member_stamps_after: selectedMember
+        ? Math.min(
+            HAUSE_STAMP_TARGET,
+            (Number(selectedMember.hause_stamps) || 0) + calcHauseStampReward(cartTotal)
+          )
+        : null,
       items: cart.map((c) => ({
         id: `item-${Date.now()}-${Math.random()}`,
         product_id: c.product.id,
@@ -449,113 +584,162 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
     setCustomerName(order.customer_name || '')
     setDiscountNominal(order.discount_amount || 0)
 
-    // Remove from open bills
+    // Remove from open bills (local + Supabase so it doesn't ghost-reappear)
     setOrders((prev) => prev.filter((o) => o.id !== order.id))
+    if (isUuid(order.id)) {
+      ;(supabase.from('cafe_orders') as any).delete().eq('id', order.id).then(() => {})
+    }
     setActiveTab('kasir')
     showToast(`Order #${order.order_number} dilanjutkan ke kasir`)
   }
 
-  // Cancel / Void Open Bill
-  const handleCancelOpenBill = async (orderId: string) => {
+  // Cancel / Void Open Bill (Owner only + PIN)
+  const handleCancelOpenBill = (orderId: string, orderNumber?: string) => {
     if (role !== 'owner') {
       showToast('Hanya Owner yang memiliki akses membatalkan pesanan.')
       return
     }
-    if (!confirm('Yakin ingin membatalkan open bill ini?')) return
-    setOrders((prev) => prev.filter((o) => o.id !== orderId))
-    try {
-      await (supabase.from('cafe_orders') as any).update({ status: 'CANCELLED' }).eq('id', orderId)
-    } catch {
-      // ignore
-    }
-    showToast('Open bill berhasil dibatalkan')
+    setVoidTarget({ id: orderId, orderNumber: orderNumber || orderId.slice(0, 8), type: 'OPEN_BILL' })
+    setVoidPin('')
+    setVoidReason('')
+    setVoidError('')
   }
 
-  // Void / Cancel Paid Order (Owner only)
-  const handleVoidPaidOrder = async (orderId: string, orderNumber: string) => {
+  // Void / Cancel Paid Order (Owner only + PIN)
+  const handleVoidPaidOrder = (
+    orderId: string,
+    orderNumber: string,
+    prefillReason = '',
+    requestedBy?: string
+  ) => {
     if (role !== 'owner') {
-      showToast('Hanya Owner yang memiliki akses membatalkan transaksi.')
+      showToast('Hanya Owner yang memiliki akses void transaksi.')
       return
     }
-    if (!confirm(`Yakin ingin membatalkan transaksi #${orderNumber}? Transaksi ini akan dikeluarkan dari omset.`)) return
-    setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status: 'CANCELLED' as CafeOrderStatus } : o)))
-    try {
-      await (supabase.from('cafe_orders') as any).update({ status: 'CANCELLED' }).eq('id', orderId)
-    } catch (err) {
-      console.error('Error voiding order:', err)
-    }
-    showToast(`Transaksi #${orderNumber} berhasil dibatalkan`)
+    setVoidTarget({ id: orderId, orderNumber, type: 'PAID', requestedBy })
+    setVoidPin('')
+    setVoidReason(prefillReason)
+    setVoidError('')
   }
 
-  // Expense Handlers
-  const handleAddExpense = async (e?: React.FormEvent) => {
+  // Crew submits Void Request (Pending Owner Approval)
+  const handleSubmitVoidRequest = async (e?: React.FormEvent) => {
     if (e) e.preventDefault()
-    const cleanNominal = Number(expenseJumlah.replace(/\D/g, ''))
-    if (!expenseKeterangan.trim()) {
-      showToast('Harap masukkan keterangan pengeluaran')
+    if (!voidRequestTarget) return
+    const cleanReason = voidRequestReason.trim().replace(/[|\]]/g, '')
+    if (!cleanReason) {
+      showToast('Pilih atau tulis alasan pengajuan void.')
       return
     }
-    if (!cleanNominal || cleanNominal <= 0) {
-      showToast('Harap masukkan nominal pengeluaran yang valid')
-      return
-    }
+    setVoidRequestSubmitting(true)
+    const timeStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+    const cleanBy = (cashierName || 'Crew').replace(/[|\]]/g, '')
+    const tag = `[AJUKAN_VOID|${cleanBy}|${timeStr}|${cleanReason}]`
+    const baseNotes = stripVoidRequest(voidRequestTarget.notes)
+    const nextNotes = [baseNotes, tag].filter(Boolean).join(' | ')
 
-    setExpenseSubmitting(true)
-    const today = getWibDate()
-    const newExp: CafeExpense = {
-      id: 'exp_' + Date.now(),
-      tanggal: today,
-      keterangan: `[${cashierName}] ${expenseKeterangan.trim()}`,
-      kategori: expenseKategori,
-      jumlah: cleanNominal,
-      metode_bayar: expenseMetode,
-      created_at: new Date().toISOString(),
-    }
-
-    setExpenses((prev) => [newExp, ...prev])
-    setExpenseKeterangan('')
-    setExpenseJumlah('')
-    showToast('Pengeluaran berhasil dicatat!')
-
+    setOrders((prev) =>
+      prev.map((o) => (o.id === voidRequestTarget.id ? { ...o, notes: nextNotes } : o))
+    )
     try {
-      const { data } = await (supabase.from('expenses') as any)
-        .insert({
-          tanggal: today,
-          keterangan: newExp.keterangan,
-          kategori: newExp.kategori,
-          jumlah: newExp.jumlah,
-          metode_bayar: newExp.metode_bayar,
-        })
-        .select('*')
-        .single()
+      await (supabase.from('cafe_orders') as any)
+        .update({ notes: nextNotes })
+        .eq('id', voidRequestTarget.id)
+    } catch (err) {
+      console.error('Error submitting void request:', err)
+    }
+    setVoidRequestSubmitting(false)
+    showToast(`Pengajuan void #${voidRequestTarget.order_number} terkirim ke Owner`)
+    setVoidRequestTarget(null)
+    setVoidRequestReason('')
+  }
 
-      if (data) {
-        setExpenses((prev) => prev.map((item) => (item.id === newExp.id ? (data as CafeExpense) : item)))
+  // Owner rejects Crew's Void Request
+  const handleRejectVoidRequest = async (ord: CafeOrder) => {
+    if (role !== 'owner') return
+    const stamp = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+    const baseNotes = stripVoidRequest(ord.notes)
+    const nextNotes = [baseNotes, `[VOID DITOLAK Owner · ${stamp}]`].filter(Boolean).join(' | ')
+    setOrders((prev) => prev.map((o) => (o.id === ord.id ? { ...o, notes: nextNotes } : o)))
+    try {
+      await (supabase.from('cafe_orders') as any).update({ notes: nextNotes }).eq('id', ord.id)
+    } catch (err) {
+      console.error('Error rejecting void request:', err)
+    }
+    showToast(`Pengajuan void #${ord.order_number} ditolak · transaksi tetap aktif`)
+  }
+
+  const handleConfirmVoid = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault()
+    if (!voidTarget) return
+    if (role !== 'owner') {
+      setVoidError('Hanya Owner yang dapat melakukan void transaksi.')
+      return
+    }
+    const reason = voidReason.trim()
+    if (!reason) {
+      setVoidError('Pilih atau tulis alasan void terlebih dahulu.')
+      return
+    }
+
+    setVoidProcessing(true)
+    setVoidError('')
+    const pinCheck = await verifyOwnerPin(voidPin)
+    if (!pinCheck.ok) {
+      setVoidError(pinCheck.error || 'PIN Owner salah.')
+      setVoidProcessing(false)
+      return
+    }
+
+    const { id: orderId, orderNumber, type, requestedBy } = voidTarget
+    const targetOrder = orders.find((o) => o.id === orderId)
+    const stamp = new Date().toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })
+    const reqPart = requestedBy ? ` · Diajukan: ${requestedBy}` : ''
+    const auditNote = `[VOID oleh Owner · ${stamp}${reqPart} · Alasan: ${reason}]`
+    const nextNotes = [stripVoidRequest(targetOrder?.notes), auditNote].filter(Boolean).join(' | ')
+
+    if (type === 'OPEN_BILL') {
+      setOrders((prev) => prev.filter((o) => o.id !== orderId))
+      try {
+        await (supabase.from('cafe_orders') as any)
+          .update({ status: 'CANCELLED', notes: nextNotes })
+          .eq('id', orderId)
+      } catch {
+        // ignore
+      }
+      setVoidTarget(null)
+      setVoidProcessing(false)
+      showToast(`Open bill #${orderNumber} dibatalkan oleh Owner`)
+      return
+    }
+
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.id === orderId ? { ...o, status: 'CANCELLED' as CafeOrderStatus, notes: nextNotes } : o
+      )
+    )
+    try {
+      await (supabase.from('cafe_orders') as any)
+        .update({ status: 'CANCELLED', notes: nextNotes })
+        .eq('id', orderId)
+      const restored = await restoreStockForVoidedOrder(orderNumber, cashierName)
+      setVoidTarget(null)
+      setVoidProcessing(false)
+      if (restored > 0) {
+        showToast(`Void #${orderNumber} berhasil · ${restored} stok bahan dikembalikan`)
+        return
       }
     } catch (err) {
-      console.error('Error saving expense to Supabase:', err)
-    } finally {
-      setExpenseSubmitting(false)
+      console.error('Error voiding order:', err)
+      setVoidTarget(null)
+      setVoidProcessing(false)
     }
-  }
-
-  const handleDeleteExpense = async (id: string) => {
-    if (role !== 'owner') {
-      showToast('Hanya Owner yang berhak menghapus data pengeluaran.')
-      return
-    }
-    if (!confirm('Yakin ingin menghapus catatan pengeluaran ini?')) return
-    setExpenses((prev) => prev.filter((item) => item.id !== id))
-    try {
-      await supabase.from('expenses').delete().eq('id', id)
-    } catch (err) {
-      console.error('Error deleting expense:', err)
-    }
-    showToast('Pengeluaran berhasil dihapus')
+    showToast(`Transaksi #${orderNumber} berhasil di-void oleh Owner`)
   }
 
   // Completed Payment Callback from Checkout Modal
   const handleCompletePayment = async (completedOrder: CafeOrder) => {
+    const linkedMember = selectedMember
     setOrders((prev) => {
       const exists = prev.some((o) => o.id === completedOrder.id)
       if (exists) {
@@ -568,8 +752,9 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
 
     // Sync to Supabase
     try {
-      await (supabase.from('cafe_orders') as any).upsert({
-        id: completedOrder.id,
+      const dbOrderId = isUuid(completedOrder.id) ? completedOrder.id : generateUuid()
+      const { error: ordErr } = await (supabase.from('cafe_orders') as any).upsert({
+        id: dbOrderId,
         order_number: completedOrder.order_number,
         order_type: completedOrder.order_type,
         table_number: completedOrder.table_number,
@@ -582,15 +767,17 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
         cash_tendered: completedOrder.cash_tendered,
         change_amount: completedOrder.change_amount,
         status: 'PAID',
-        cashier_id: completedOrder.cashier_id,
+        cashier_id: isUuid(completedOrder.cashier_id) ? completedOrder.cashier_id : null,
         cashier_name: completedOrder.cashier_name,
       })
 
-      if (completedOrder.items && completedOrder.items.length > 0) {
-        await (supabase.from('cafe_order_items') as any).insert(
+      if (ordErr) {
+        console.error('[POS] Failed syncing paid order to Supabase:', ordErr)
+      } else if (completedOrder.items && completedOrder.items.length > 0) {
+        const { error: itemErr } = await (supabase.from('cafe_order_items') as any).insert(
           completedOrder.items.map((it) => ({
-            order_id: completedOrder.id,
-            product_id: it.product_id,
+            order_id: dbOrderId,
+            product_id: isUuid(it.product_id) ? it.product_id : null,
             product_name: it.product_name,
             price: it.price,
             quantity: it.quantity,
@@ -598,6 +785,34 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
             subtotal: it.subtotal,
           }))
         )
+        if (itemErr) console.error('[POS] Failed syncing order items:', itemErr)
+      }
+
+      // Automatically deduct raw ingredient stock based on BOM (cafe_recipes)
+      const stockRes = await deductStockForOrder(completedOrder, cashierName)
+
+      // Automatically award Méra Hause stamp(s) if a Member was attached (>=50k: +1, >=150k: +2)
+      if (linkedMember) {
+        const stampRes = await awardHauseStampForOrder(
+          linkedMember,
+          completedOrder.order_number,
+          completedOrder.total_amount,
+          cashierName
+        )
+        if (stampRes.gained > 0) {
+          setAllMembers((prev) =>
+            prev.map((m) =>
+              m.id === linkedMember.id ? { ...m, hause_stamps: stampRes.nextStamps } : m
+            )
+          )
+          showToast(
+            `+${stampRes.gained} Stamp Hause untuk ${linkedMember.full_name} (${stampRes.nextStamps}/${HAUSE_STAMP_TARGET})`
+          )
+        } else if (stampRes.unlockedMilestone10) {
+          showToast(`Stamp ${linkedMember.full_name} sudah penuh 10/10 — siap klaim reward!`)
+        }
+      } else if (stockRes.deductedIngredients > 0) {
+        showToast(`Pembayaran sukses · ${stockRes.deductedIngredients} bahan otomatis terpotong`)
       }
     } catch {
       // ignore
@@ -614,342 +829,41 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
     return orders.filter((o) => o.status === 'PAID')
   }, [orders])
 
-  // WIB Date Constants
-  const todayWibDate = useMemo(() => getWibDate(), [])
-  const yesterdayWibDate = useMemo(() => {
-    const y = new Date(Date.now() - 24 * 60 * 60 * 1000)
-    return getWibDate(y)
-  }, [])
-
-  // Today Expenses Memos (For Expenses Tab)
-  const todayExpenses = useMemo(() => {
-    return expenses.filter(
-      (e) => (e.tanggal ? e.tanggal.slice(0, 10) : toWibDateKey(e.created_at)) === todayWibDate
-    )
-  }, [expenses, todayWibDate])
-
-  const totalExpensesToday = useMemo(() => {
-    return todayExpenses.reduce((sum, e) => sum + e.jumlah, 0)
-  }, [todayExpenses])
-
-  const cashExpensesToday = useMemo(() => {
-    return todayExpenses
-      .filter((e) => (e.metode_bayar ?? 'CASH') === 'CASH')
-      .reduce((sum, e) => sum + e.jumlah, 0)
-  }, [todayExpenses])
-
-  const qrisExpensesToday = useMemo(() => {
-    return todayExpenses
-      .filter((e) => e.metode_bayar === 'QRIS')
-      .reduce((sum, e) => sum + e.jumlah, 0)
-  }, [todayExpenses])
-
-  // Selected Date Filtered Data (For Finance Recap Tab)
-  const selectedDateOrders = useMemo(() => {
-    return paidOrders.filter((o) => toWibDateKey(o.created_at) === selectedRecapDate)
-  }, [paidOrders, selectedRecapDate])
-
-  const selectedDateExpenses = useMemo(() => {
-    return expenses.filter(
-      (e) => (e.tanggal ? e.tanggal.slice(0, 10) : toWibDateKey(e.created_at)) === selectedRecapDate
-    )
-  }, [expenses, selectedRecapDate])
-
-  const totalSelectedExpenses = useMemo(() => {
-    return selectedDateExpenses.reduce((sum, e) => sum + e.jumlah, 0)
-  }, [selectedDateExpenses])
-
-  const cashSelectedExpenses = useMemo(() => {
-    return selectedDateExpenses
-      .filter((e) => (e.metode_bayar ?? 'CASH') === 'CASH')
-      .reduce((sum, e) => sum + e.jumlah, 0)
-  }, [selectedDateExpenses])
-
-  const qrisSelectedExpenses = useMemo(() => {
-    return selectedDateExpenses
-      .filter((e) => e.metode_bayar === 'QRIS')
-      .reduce((sum, e) => sum + e.jumlah, 0)
-  }, [selectedDateExpenses])
-
-  // Comprehensive Finance Recap for Selected Date
-  const dateRecap = useMemo(() => {
-    const orders = selectedDateOrders
-    const omset = orders.reduce((sum, o) => sum + o.total_amount, 0)
-    const cashTotal = orders
-      .filter((o) => o.payment_method === 'CASH')
-      .reduce((sum, o) => sum + o.total_amount, 0)
-    const qrisTotal = orders
-      .filter((o) => o.payment_method === 'QRIS')
-      .reduce((sum, o) => sum + o.total_amount, 0)
-    const transferTotal = orders
-      .filter((o) => o.payment_method === 'TRANSFER')
-      .reduce((sum, o) => sum + o.total_amount, 0)
-
-    let totalCups = 0
-    let totalHpp = 0
-
-    const itemMap = new Map<string, { name: string; qty: number; revenue: number }>()
-    const cashierMap = new Map<string, { cashier: string; count: number; total: number }>()
-
-    orders.forEach((o) => {
-      // Cashier breakdown
-      const cName = o.cashier_name || 'Kasir Méra Hause'
-      const curCashier = cashierMap.get(cName) ?? { cashier: cName, count: 0, total: 0 }
-      curCashier.count += 1
-      curCashier.total += o.total_amount
-      cashierMap.set(cName, curCashier)
-
-      // Item breakdown
-      o.items?.forEach((it) => {
-        totalCups += it.quantity
-        const prod = products.find((p) => p.id === it.product_id)
-        if (prod?.cost_price) {
-          totalHpp += prod.cost_price * it.quantity
-        }
-
-        const curItem = itemMap.get(it.product_name) ?? { name: it.product_name, qty: 0, revenue: 0 }
-        curItem.qty += it.quantity
-        curItem.revenue += it.subtotal
-        itemMap.set(it.product_name, curItem)
-      })
-    })
-
-    const topItems = [...itemMap.values()].sort((a, b) => b.qty - a.qty)
-    const cashierRows = [...cashierMap.values()].sort((a, b) => b.total - a.total)
-    const grossProfit = omset - totalHpp
-    const netCashInDrawer = Math.max(0, cashTotal - cashSelectedExpenses)
-
-    return {
-      orderCount: orders.length,
-      omset,
-      cashTotal,
-      qrisTotal,
-      transferTotal,
-      totalCups,
-      totalHpp,
-      grossProfit,
-      netCashInDrawer,
-      topItems,
-      cashierRows,
-    }
-  }, [selectedDateOrders, products, cashSelectedExpenses])
-
-  // Formatted data for thermal Bluetooth / Browser closing receipt
-  const recapPrintData: CafeRecapPrintData = useMemo(() => {
-    return {
-      dateStr: new Date(selectedRecapDate + 'T00:00:00').toLocaleDateString('id-ID', { dateStyle: 'full' }),
-      printedAt: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
-      cashierName,
-      orderCount: dateRecap.orderCount,
-      totalCups: dateRecap.totalCups,
-      omset: dateRecap.omset,
-      cashTotal: dateRecap.cashTotal,
-      qrisTotal: dateRecap.qrisTotal,
-      transferTotal: dateRecap.transferTotal,
-      expenseTotal: totalSelectedExpenses,
-      cashExpenses: cashSelectedExpenses,
-      netCashInDrawer: dateRecap.netCashInDrawer,
-      topItems: dateRecap.topItems,
-      expenses: selectedDateExpenses.map((e) => ({
-        keterangan: e.keterangan,
-        jumlah: e.jumlah,
-        metode_bayar: e.metode_bayar ?? 'CASH',
-      })),
-    }
-  }, [
-    selectedRecapDate,
-    cashierName,
-    dateRecap,
-    totalSelectedExpenses,
-    cashSelectedExpenses,
-    selectedDateExpenses,
-  ])
-
-  // Generator WhatsApp Closing Report
-  const generateWhatsAppText = () => {
-    const formattedDate = new Date(selectedRecapDate + 'T00:00:00').toLocaleDateString('id-ID', {
-      dateStyle: 'full',
-    })
-    let msg = `*LAPORAN CLOSING KEUANGAN MÉRA HAUSE* ☕\n`
-    msg += `📅 Tanggal: ${formattedDate}\n`
-    msg += `🕒 Waktu Closing: ${new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB\n`
-    msg += `👤 Petugas Kasir: ${cashierName}\n`
-    msg += `------------------------------------\n\n`
-    msg += `📊 *RINGKASAN PENJUALAN*\n`
-    msg += `• Total Pesanan: ${dateRecap.orderCount} transaksi\n`
-    msg += `• Total Terjual: ${dateRecap.totalCups} cup\n`
-    msg += `• Tunai (Cash): Rp ${dateRecap.cashTotal.toLocaleString('id-ID')}\n`
-    msg += `• Non-Tunai (QRIS/TF): Rp ${(dateRecap.qrisTotal + dateRecap.transferTotal).toLocaleString('id-ID')}\n`
-    msg += `*TOTAL OMSET: Rp ${dateRecap.omset.toLocaleString('id-ID')}*\n\n`
-
-    msg += `💸 *PENGELUARAN / BELANJA OPERASIONAL*\n`
-    if (selectedDateExpenses.length === 0) {
-      msg += `• Tidak ada pengeluaran\n`
-    } else {
-      selectedDateExpenses.forEach((exp) => {
-        msg += `• ${exp.keterangan} [${exp.metode_bayar}]: -Rp ${exp.jumlah.toLocaleString('id-ID')}\n`
-      })
-      msg += `_Total Pengeluaran Kas Laci: -Rp ${cashSelectedExpenses.toLocaleString('id-ID')}_\n`
-    }
-    msg += `\n`
-
-    msg += `💵 *KAS FISIK LACI (WAJIB COCOK DENGAN UANG LACI)*\n`
-    msg += `*Rp ${dateRecap.netCashInDrawer.toLocaleString('id-ID')}*\n`
-    msg += `(Omset Tunai Rp ${dateRecap.cashTotal.toLocaleString('id-ID')} - Belanja Tunai Rp ${cashSelectedExpenses.toLocaleString('id-ID')})\n\n`
-
-    if (dateRecap.topItems.length > 0) {
-      msg += `🏆 *MENU TERLARIS:*\n`
-      dateRecap.topItems.slice(0, 5).forEach((item, i) => {
-        msg += `${i + 1}. ${item.name} (${item.qty} cup)\n`
-      })
-      msg += `\n`
-    }
-
-    if (dateRecap.cashierRows.length > 1) {
-      msg += `👥 *PERFORMA KASIR:*\n`
-      dateRecap.cashierRows.forEach((row) => {
-        msg += `• ${row.cashier}: ${row.count} trx (Rp ${row.total.toLocaleString('id-ID')})\n`
-      })
-      msg += `\n`
-    }
-
-    msg += `_Laporan dibuat otomatis dari Sistem POS Méra Hause (FreeKasir)_`
-    return msg
-  }
-
-  const handleShareWhatsApp = () => {
-    const text = generateWhatsAppText()
-    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank')
-  }
-
-  const handleCopyWhatsApp = () => {
-    const text = generateWhatsAppText()
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(text)
-      showToast('Teks rekap berhasil disalin! Siap dikirim ke WhatsApp Owner')
-    } else {
-      showToast('Berhasil membuat rekap!')
-    }
-  }
-
-  const handleOpenPrintModal = () => {
-    setClosingReceiptModal(recapPrintData)
-  }
-
-  const handlePrintClosingSlip = async () => {
-    setClosingReceiptModal(recapPrintData)
-    const res = await bluetoothPrinter.printRecap(recapPrintData)
-    showToast(res.message)
-  }
+  // Pending Void Requests submitted by Crew
+  const pendingVoidOrders = useMemo(() => {
+    return paidOrders.filter((o) => Boolean(parseVoidRequest(o.notes)))
+  }, [paidOrders])
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        height: '100%',
-        width: '100%',
-        backgroundColor: '#0f0f11',
-        color: '#fff',
-        fontFamily: 'var(--mera-font, system-ui, sans-serif)',
-        overflow: 'hidden',
-      }}
-    >
-      {/* ─── Top Bar / Header ─────────────────────────────── */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '12px 20px',
-          borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-          background: 'rgba(20, 20, 24, 0.95)',
-          backdropFilter: 'blur(16px)',
-          zIndex: 10,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              background: 'linear-gradient(135deg, #622128 0%, #401419 100%)',
-              padding: '6px 12px',
-              borderRadius: '10px',
-              boxShadow: '0 2px 10px rgba(98, 33, 40, 0.4)',
-            }}
-          >
-            <Coffee size={18} color="#fff" />
-            <span style={{ fontWeight: 800, fontSize: '14px', letterSpacing: '0.04em' }}>
-              MÉRA HAUSE
-            </span>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span
-              style={{
-                fontSize: '11px',
-                color: 'rgba(255,255,255,0.4)',
-                background: 'rgba(255,255,255,0.06)',
-                padding: '4px 10px',
-                borderRadius: '6px',
-              }}
-            >
-              Kasir: <strong style={{ color: '#fff' }}>{cashierName}</strong>
-            </span>
-
-            {/* Attendance Quick Button */}
-            {onOpenAttendance && (
-              <button
-                onClick={onOpenAttendance}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  color: '#E0B88A',
-                  background: 'rgba(98, 33, 40, 0.25)',
-                  border: '1px solid rgba(139, 26, 26, 0.45)',
-                  padding: '4px 10px',
-                  borderRadius: '6px',
-                  cursor: 'pointer',
-                }}
-              >
-                <Clock size={12} /> Absensi / Selesai Shift
-              </button>
-            )}
-          </div>
+    <div className="hause-root">
+      {/* ─── Clean Minimal Header (Centered Editorial Logo) ─────── */}
+      <header className="hause-topbar">
+        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '4px 0 2px' }}>
+          <img
+            src="/mera%20hause%20logo.png"
+            alt="Méra Hause"
+            className="hause-logo-img"
+            style={{ height: '38px', width: 'auto', objectFit: 'contain', display: 'block' }}
+          />
         </div>
 
-        {/* Sub-tab Navigation */}
-        <div
-          style={{
-            display: 'flex',
-            background: 'rgba(255, 255, 255, 0.05)',
-            borderRadius: '10px',
-            padding: '3px',
-            gap: '3px',
-          }}
-        >
+        {/* Horizontal Pill Tabs */}
+        <nav className="hause-tabs" aria-label="Menu POS Méra Hause">
           {(
             [
-              { key: 'kasir', label: 'Kasir POS', icon: ShoppingCart, badge: null },
+              { key: 'kasir', label: 'Kasir', icon: ShoppingCart, badge: null },
               {
                 key: 'open_bills',
-                label: `Open Bill (${openBills.length})`,
+                label: 'Open Bill',
                 icon: FileText,
                 badge: openBills.length > 0 ? openBills.length : null,
               },
-              { key: 'history', label: 'Riwayat Struk', icon: Receipt, badge: null },
               {
-                key: 'expenses',
-                label: `Pengeluaran (${todayExpenses.length})`,
-                icon: Wallet,
-                badge: todayExpenses.length > 0 ? todayExpenses.length : null,
+                key: 'history',
+                label: 'Riwayat',
+                icon: Receipt,
+                badge: role === 'owner' && pendingVoidOrders.length > 0 ? pendingVoidOrders.length : null,
               },
-              { key: 'recap', label: 'Rekap Harian', icon: TrendingUp, badge: null },
             ] as const
           ).map((tab) => {
             const active = activeTab === tab.key
@@ -958,149 +872,54 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
               <button
                 key={tab.key}
                 onClick={() => setActiveTab(tab.key)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '6px 14px',
-                  borderRadius: '8px',
-                  border: 'none',
-                  background: active ? '#622128' : 'transparent',
-                  color: active ? '#fff' : 'rgba(255, 255, 255, 0.55)',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  transition: 'all 0.15s',
-                }}
+                className={`hause-tab-btn${active ? ' is-active' : ''}`}
               >
                 <Icon size={14} />
                 <span>{tab.label}</span>
-                {tab.badge && (
-                  <span
-                    style={{
-                      background: '#ef4444',
-                      color: '#fff',
-                      fontSize: '10px',
-                      padding: '1px 6px',
-                      borderRadius: '10px',
-                      marginLeft: '2px',
-                    }}
-                  >
-                    {tab.badge}
-                  </span>
-                )}
+                {tab.badge && <span className="hause-tab-badge">{tab.badge}</span>}
               </button>
             )
           })}
-        </div>
-
-        {/* Printer & Session Actions */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          {/* Bluetooth Printer Button */}
-          <button
-            onClick={() => bluetoothPrinter.connect()}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '6px 12px',
-              borderRadius: '8px',
-              border: btState.isConnected
-                ? '1px solid rgba(34, 197, 94, 0.4)'
-                : '1px solid rgba(255, 255, 255, 0.15)',
-              background: btState.isConnected
-                ? 'rgba(34, 197, 94, 0.12)'
-                : 'rgba(255, 255, 255, 0.05)',
-              color: btState.isConnected ? '#4ade80' : 'rgba(255, 255, 255, 0.65)',
-              fontSize: '11px',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
-          >
-            <Bluetooth size={14} />
-            <span>
-              {btState.isConnected
-                ? btState.deviceName || 'Thermal BT'
-                : 'Sambungkan Printer BT'}
-            </span>
-          </button>
-
-          {onLogout && (
-            <button
-              onClick={onLogout}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px',
-                padding: '6px 12px',
-                borderRadius: '8px',
-                border: '1px solid rgba(255, 255, 255, 0.1)',
-                background: 'rgba(255, 255, 255, 0.04)',
-                color: 'rgba(255, 255, 255, 0.6)',
-                fontSize: '11px',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              <LogOut size={13} /> Keluar
-            </button>
-          )}
-        </div>
-      </div>
+        </nav>
+      </header>
 
       {/* Toast Notification */}
       {toastMessage && (
         <div
           style={{
             position: 'fixed',
-            top: '60px',
-            right: '24px',
-            background: '#1e1e24',
-            border: '1px solid rgba(139, 26, 26, 0.6)',
-            color: '#fff',
+            top: '68px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            background: '#261815',
+            border: '1px solid rgba(229, 184, 135, 0.45)',
+            color: '#FAF6F0',
             padding: '10px 16px',
-            borderRadius: '10px',
+            borderRadius: '999px',
             fontSize: '12px',
-            fontWeight: 600,
-            boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
+            fontWeight: 700,
+            boxShadow: '0 10px 28px rgba(0, 0, 0, 0.35)',
             zIndex: 9999,
             display: 'flex',
             alignItems: 'center',
             gap: '8px',
+            maxWidth: '90vw',
           }}
         >
-          <Sparkles size={16} color="#E0B88A" />
+          <Sparkles size={15} color="#E6B980" />
           <span>{toastMessage}</span>
         </div>
       )}
 
       {/* ─── Main Sub-tab Content ─────────────────────────── */}
-      <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
+      <div className="hause-body">
         {activeTab === 'kasir' && (
-          <>
-            {/* Left: Product Catalog */}
-            <div
-              style={{
-                flex: 1,
-                display: 'flex',
-                flexDirection: 'column',
-                overflow: 'hidden',
-                borderRight: '1px solid rgba(255, 255, 255, 0.08)',
-              }}
-            >
-              {/* Category Filter Pills & Search */}
-              <div
-                style={{
-                  padding: '14px 20px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '12px',
-                  borderBottom: '1px solid rgba(255, 255, 255, 0.06)',
-                  background: 'rgba(18, 18, 22, 0.6)',
-                }}
-              >
-                {/* Search Input */}
-                <div style={{ position: 'relative', width: '240px' }}>
+          <div className="hause-kasir-layout">
+            {/* Catalog Pane */}
+            <div className="hause-catalog-pane">
+              {/* Search & Category Strip */}
+              <div className="hause-filter-bar">
+                <div className="hause-search-wrap">
                   <Search
                     size={15}
                     style={{
@@ -1108,57 +927,25 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                       left: '12px',
                       top: '50%',
                       transform: 'translateY(-50%)',
-                      color: 'rgba(255,255,255,0.4)',
+                      color: 'var(--hause-ink-soft)',
                     }}
                   />
                   <input
                     type="text"
-                    placeholder="Cari menu Méra Hause..."
+                    placeholder="Cari kopi, matcha, sandwich, snack..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    style={{
-                      width: '100%',
-                      boxSizing: 'border-box',
-                      padding: '8px 12px 8px 34px',
-                      borderRadius: '8px',
-                      background: 'rgba(255, 255, 255, 0.06)',
-                      border: '1px solid rgba(255, 255, 255, 0.1)',
-                      color: '#fff',
-                      fontSize: '12px',
-                      outline: 'none',
-                    }}
+                    className="hause-search-input"
                   />
                 </div>
 
-                {/* Category Pills */}
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    overflowX: 'auto',
-                    flex: 1,
-                    scrollbarWidth: 'none',
-                  }}
-                >
+                <div className="hause-cat-strip">
                   <button
                     onClick={() => setSelectedCategoryId('all')}
-                    style={{
-                      padding: '7px 14px',
-                      borderRadius: '8px',
-                      border: 'none',
-                      background:
-                        selectedCategoryId === 'all'
-                          ? '#622128'
-                          : 'rgba(255, 255, 255, 0.06)',
-                      color: selectedCategoryId === 'all' ? '#fff' : 'rgba(255, 255, 255, 0.65)',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      whiteSpace: 'nowrap',
-                    }}
+                    className={`hause-cat-pill${selectedCategoryId === 'all' ? ' is-active' : ''}`}
                   >
-                    Semua Menu ({products.length})
+                    <span>Semua</span>
+                    <span className="hause-cat-count">{products.length}</span>
                   </button>
 
                   {categories.map((cat) => {
@@ -1168,143 +955,78 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                       <button
                         key={cat.id}
                         onClick={() => setSelectedCategoryId(cat.id)}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          padding: '7px 14px',
-                          borderRadius: '8px',
-                          border: 'none',
-                          background: active ? '#622128' : 'rgba(255, 255, 255, 0.06)',
-                          color: active ? '#fff' : 'rgba(255, 255, 255, 0.65)',
-                          fontSize: '12px',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          whiteSpace: 'nowrap',
-                        }}
+                        className={`hause-cat-pill${active ? ' is-active' : ''}`}
                       >
                         <span>{cat.icon}</span>
                         <span>{cat.name}</span>
-                        <span
-                          style={{
-                            fontSize: '10px',
-                            opacity: 0.7,
-                            background: 'rgba(0,0,0,0.2)',
-                            padding: '1px 5px',
-                            borderRadius: '6px',
-                          }}
-                        >
-                          {count}
-                        </span>
+                        <span className="hause-cat-count">{count}</span>
                       </button>
                     )
                   })}
                 </div>
               </div>
 
-              {/* Products Grid */}
-              <div
-                style={{
-                  flex: 1,
-                  overflowY: 'auto',
-                  padding: '20px',
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
-                  gap: '14px',
-                  alignContent: 'start',
-                }}
-              >
+              {/* Compact Menu List (Thumbnail + Name + Price) */}
+              <div className="hause-menu-list">
                 {filteredProducts.map((prod) => {
                   const inCartItem = cart.find((c) => c.product.id === prod.id)
+                  const thumbUrl = getProductThumbUrl(prod)
+                  const catIcon = categories.find((c) => c.id === prod.category_id)?.icon || '☕'
                   return (
                     <div
                       key={prod.id}
                       onClick={() => handleAddToCart(prod)}
-                      style={{
-                        background: inCartItem
-                          ? 'rgba(98, 33, 40, 0.25)'
-                          : 'rgba(255, 255, 255, 0.04)',
-                        border: inCartItem
-                          ? '1.5px solid rgba(139, 26, 26, 0.8)'
-                          : '1px solid rgba(255, 255, 255, 0.08)',
-                        borderRadius: '12px',
-                        padding: '14px',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        justifyContent: 'space-between',
-                        cursor: 'pointer',
-                        transition: 'all 0.15s ease',
-                        position: 'relative',
-                        minHeight: '120px',
-                      }}
+                      className={`hause-menu-row${inCartItem ? ' is-selected' : ''}`}
                     >
-                      {/* Quantity in Cart Badge */}
-                      {inCartItem && (
-                        <div
-                          style={{
-                            position: 'absolute',
-                            top: '8px',
-                            right: '8px',
-                            background: '#622128',
-                            color: '#fff',
-                            width: '24px',
-                            height: '24px',
-                            borderRadius: '50%',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontSize: '12px',
-                            fontWeight: 700,
-                            boxShadow: '0 2px 8px rgba(98, 33, 40, 0.6)',
-                          }}
-                        >
-                          {inCartItem.quantity}
-                        </div>
-                      )}
-
-                      <div>
-                        <div
-                          style={{
-                            fontSize: '13px',
-                            fontWeight: 700,
-                            color: '#fff',
-                            marginBottom: '4px',
-                            paddingRight: inCartItem ? '24px' : '0',
-                          }}
-                        >
-                          {prod.name}
-                        </div>
-                        {prod.description && (
-                          <div
-                            style={{
-                              fontSize: '10px',
-                              color: 'rgba(255, 255, 255, 0.45)',
-                              lineHeight: 1.3,
-                              display: '-webkit-box',
-                              WebkitLineClamp: 2,
-                              WebkitBoxOrient: 'vertical',
-                              overflow: 'hidden',
-                            }}
-                          >
-                            {prod.description}
+                      <div className="hause-menu-row-left">
+                        {thumbUrl ? (
+                          <img
+                            src={thumbUrl}
+                            alt={prod.name}
+                            loading="lazy"
+                            className="hause-menu-thumb"
+                          />
+                        ) : (
+                          <div className="hause-menu-thumb-fallback" aria-hidden="true">
+                            {catIcon}
                           </div>
                         )}
+                        <div className="hause-menu-name">{prod.name}</div>
                       </div>
 
-                      <div
-                        style={{
-                          marginTop: '12px',
-                          display: 'flex',
-                          alignItems: 'baseline',
-                          justifyContent: 'space-between',
-                        }}
-                      >
-                        <div style={{ fontSize: '14px', fontWeight: 800, color: '#E0B88A' }}>
+                      <div className="hause-menu-row-right">
+                        <div className="hause-menu-price">
                           Rp {prod.price.toLocaleString('id-ID')}
                         </div>
-                        {role === 'owner' && prod.cost_price && (
-                          <div style={{ fontSize: '9px', color: 'rgba(255,255,255,0.3)' }}>
-                            HPP: {prod.cost_price.toLocaleString('id-ID')}
+
+                        {inCartItem ? (
+                          <div
+                            className="hause-card-stepper"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              className="hause-card-step-btn"
+                              onClick={() => handleUpdateQuantity(prod.id, -1)}
+                              aria-label="Kurangi"
+                            >
+                              <Minus size={12} />
+                            </button>
+                            <span style={{ fontSize: '12.5px', fontWeight: 800, minWidth: '16px', textAlign: 'center' }} className="hause-num">
+                              {inCartItem.quantity}
+                            </span>
+                            <button
+                              type="button"
+                              className="hause-card-step-btn"
+                              onClick={() => handleUpdateQuantity(prod.id, 1)}
+                              aria-label="Tambah"
+                            >
+                              <Plus size={12} />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="hause-card-add-btn">
+                            <Plus size={16} />
                           </div>
                         )}
                       </div>
@@ -1314,45 +1036,110 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
               </div>
             </div>
 
-            {/* Right: Cart & Checkout Sidebar (FreeKasir Layout) */}
+            {/* Mobile Portrait Floating Cart Summary Bar */}
+            {cart.length > 0 && !mobileCartOpen && (
+              <div
+                className="hause-mobile-cart-bar"
+                onClick={() => setMobileCartOpen(true)}
+                role="button"
+                tabIndex={0}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                  <div
+                    style={{
+                      width: '34px',
+                      height: '34px',
+                      borderRadius: '10px',
+                      background: 'rgba(255,255,255,0.14)',
+                      display: 'grid',
+                      placeItems: 'center',
+                      fontWeight: 800,
+                      fontSize: '13px',
+                      flexShrink: 0,
+                    }}
+                    className="hause-num"
+                  >
+                    {totalItemCount}
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: '11px', opacity: 0.78 }}>Total Pesanan</div>
+                    <div style={{ fontSize: '16px', fontWeight: 800 }} className="hause-num">
+                      Rp {cartTotal.toLocaleString('id-ID')}
+                    </div>
+                  </div>
+                </div>
+                <div className="hause-mobile-cart-cta">
+                  <span>Keranjang</span>
+                  <ChevronRight size={15} />
+                </div>
+              </div>
+            )}
+
+            {/* Mobile Sheet Backdrop */}
             <div
-              style={{
-                width: '380px',
-                display: 'flex',
-                flexDirection: 'column',
-                backgroundColor: 'rgba(20, 20, 24, 0.7)',
-                overflow: 'hidden',
-              }}
-            >
-              {/* Order Settings (Dine In vs Takeaway, Table #, Customer) */}
+              className={`hause-cart-backdrop${mobileCartOpen ? ' is-open' : ''}`}
+              onClick={() => setMobileCartOpen(false)}
+            />
+
+            {/* Cart & Checkout Panel (Slide-up Sheet on Mobile, Sidebar on >=960px) */}
+            <aside className={`hause-cart-panel${mobileCartOpen ? ' is-open' : ''}`}>
+              <div className="hause-sheet-handle-row">
+                <div style={{ width: '100%' }}>
+                  <div className="hause-sheet-pill" />
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <div style={{ fontWeight: 800, fontSize: '15px', color: 'var(--hause-ink)' }}>
+                      Pesanan ({totalItemCount} item)
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setMobileCartOpen(false)}
+                      style={{
+                        width: '30px',
+                        height: '30px',
+                        borderRadius: '8px',
+                        border: '1px solid var(--hause-border)',
+                        background: 'var(--hause-surface)',
+                        color: 'var(--hause-ink-muted)',
+                        display: 'grid',
+                        placeItems: 'center',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
               <div
                 style={{
-                  padding: '14px 16px',
-                  borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+                  padding: '12px 14px',
+                  borderBottom: '1px solid var(--hause-border)',
+                  background: 'var(--hause-surface-elevated)',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '10px',
+                  gap: '9px',
                 }}
               >
-                {/* Order Type Toggle */}
                 <div
                   style={{
                     display: 'grid',
                     gridTemplateColumns: '1fr 1fr',
-                    gap: '6px',
-                    background: 'rgba(255, 255, 255, 0.04)',
+                    gap: '4px',
+                    background: 'var(--hause-surface-soft)',
                     padding: '3px',
-                    borderRadius: '8px',
+                    borderRadius: '10px',
+                    border: '1px solid var(--hause-border)',
                   }}
                 >
                   <button
                     onClick={() => setOrderType('DINE_IN')}
                     style={{
-                      padding: '7px',
-                      borderRadius: '6px',
+                      padding: '8px',
+                      borderRadius: '8px',
                       border: 'none',
-                      background: orderType === 'DINE_IN' ? '#622128' : 'transparent',
-                      color: orderType === 'DINE_IN' ? '#fff' : 'rgba(255, 255, 255, 0.5)',
+                      background: orderType === 'DINE_IN' ? 'var(--hause-maroon)' : 'transparent',
+                      color: orderType === 'DINE_IN' ? '#fff' : 'var(--hause-ink-muted)',
                       fontSize: '12px',
                       fontWeight: 700,
                       cursor: 'pointer',
@@ -1363,11 +1150,11 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                   <button
                     onClick={() => setOrderType('TAKEAWAY')}
                     style={{
-                      padding: '7px',
-                      borderRadius: '6px',
+                      padding: '8px',
+                      borderRadius: '8px',
                       border: 'none',
-                      background: orderType === 'TAKEAWAY' ? '#622128' : 'transparent',
-                      color: orderType === 'TAKEAWAY' ? '#fff' : 'rgba(255, 255, 255, 0.5)',
+                      background: orderType === 'TAKEAWAY' ? 'var(--hause-maroon)' : 'transparent',
+                      color: orderType === 'TAKEAWAY' ? '#fff' : 'var(--hause-ink-muted)',
                       fontSize: '12px',
                       fontWeight: 700,
                       cursor: 'pointer',
@@ -1377,7 +1164,6 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                   </button>
                 </div>
 
-                {/* Table Number & Customer Name Inputs */}
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.5fr', gap: '8px' }}>
                   {orderType === 'DINE_IN' ? (
                     <input
@@ -1385,25 +1171,18 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                       placeholder="No Meja..."
                       value={tableNumber}
                       onChange={(e) => setTableNumber(e.target.value)}
-                      style={{
-                        padding: '8px 10px',
-                        borderRadius: '6px',
-                        background: 'rgba(255, 255, 255, 0.06)',
-                        border: '1px solid rgba(255, 255, 255, 0.1)',
-                        color: '#fff',
-                        fontSize: '12px',
-                        outline: 'none',
-                      }}
+                      className="hause-input"
                     />
                   ) : (
                     <div
                       style={{
-                        padding: '8px 10px',
-                        borderRadius: '6px',
-                        background: 'rgba(255, 255, 255, 0.03)',
-                        border: '1px solid rgba(255, 255, 255, 0.06)',
-                        color: 'rgba(255, 255, 255, 0.4)',
-                        fontSize: '11px',
+                        padding: '9px 10px',
+                        borderRadius: '10px',
+                        background: 'var(--hause-surface-soft)',
+                        border: '1px solid var(--hause-border)',
+                        color: 'var(--hause-ink-muted)',
+                        fontSize: '12px',
+                        fontWeight: 600,
                         display: 'flex',
                         alignItems: 'center',
                       }}
@@ -1417,28 +1196,142 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                     placeholder="Nama Tamu (opsional)..."
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
-                    style={{
-                      padding: '8px 10px',
-                      borderRadius: '6px',
-                      background: 'rgba(255, 255, 255, 0.06)',
-                      border: '1px solid rgba(255, 255, 255, 0.1)',
-                      color: '#fff',
-                      fontSize: '12px',
-                      outline: 'none',
-                    }}
+                    className="hause-input"
                   />
                 </div>
+
+                {/* Méra Member Card Quick Picker (Auto +1 Stamp Hause) */}
+                {selectedMember ? (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '8px',
+                      padding: '8px 10px',
+                      borderRadius: '10px',
+                      background: 'var(--hause-gold-soft)',
+                      border: '1px solid var(--hause-maroon-border)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
+                      <Award size={15} color="var(--hause-gold)" style={{ flexShrink: 0 }} />
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: '12px', fontWeight: 800, color: 'var(--hause-ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {selectedMember.full_name}
+                        </div>
+                        <div style={{ fontSize: '10.5px', color: 'var(--hause-ink-muted)', fontWeight: 600 }} className="hause-num">
+                          Stamp: {selectedMember.hause_stamps}/{HAUSE_STAMP_TARGET}
+                          {selectedMember.hause_stamps >= HAUSE_STAMP_TARGET
+                            ? ' · Siap Klaim Free!'
+                            : calcHauseStampReward(cartTotal) > 0
+                            ? ` · +${calcHauseStampReward(cartTotal)} stamp saat bayar`
+                            : ` · +Rp ${(HAUSE_STAMP_1_MIN - cartTotal).toLocaleString('id-ID')} lagi → +1 stamp`}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedMember(null)
+                        setDiscountPercent(0)
+                      }}
+                      style={{ border: 'none', background: 'transparent', color: 'var(--hause-ink-muted)', cursor: 'pointer', padding: '2px' }}
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                ) : (
+                  <div style={{ position: 'relative' }}>
+                    <Award size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--hause-gold)' }} />
+                    <input
+                      type="text"
+                      placeholder={`Pilih / Cari Member (${allMembers.length} aktif)...`}
+                      value={memberSearch}
+                      onFocus={() => setMemberDropdownOpen(true)}
+                      onBlur={() => window.setTimeout(() => setMemberDropdownOpen(false), 180)}
+                      onChange={(e) => {
+                        setMemberSearch(e.target.value)
+                        setMemberDropdownOpen(true)
+                      }}
+                      className="hause-input"
+                      style={{ paddingLeft: '30px', fontSize: '12px' }}
+                    />
+                    {memberDropdownOpen && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          top: '40px',
+                          left: 0,
+                          right: 0,
+                          zIndex: 40,
+                          background: 'var(--hause-surface)',
+                          border: '1px solid var(--hause-border-strong)',
+                          borderRadius: '10px',
+                          boxShadow: 'var(--hause-shadow-md)',
+                          maxHeight: '200px',
+                          overflowY: 'auto',
+                        }}
+                      >
+                        {filteredMembers.length > 0 ? (
+                          filteredMembers.map((m) => (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => {
+                                setSelectedMember(m)
+                                setCustomerName(m.full_name)
+                                setDiscountPercent(10)
+                                setDiscountNominal(0)
+                                setMemberSearch('')
+                                setMemberDropdownOpen(false)
+                              }}
+                              style={{
+                                width: '100%',
+                                textAlign: 'left',
+                                padding: '8px 10px',
+                                border: 'none',
+                                borderBottom: '1px solid var(--hause-border)',
+                                background: 'transparent',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: '8px',
+                              }}
+                            >
+                              <div>
+                                <div style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--hause-ink)' }}>{m.full_name}</div>
+                                <div style={{ fontSize: '10.5px', color: 'var(--hause-ink-soft)' }}>
+                                  {m.member_code}{m.instagram_handle ? ` · @${m.instagram_handle.replace(/^@/, '')}` : ''}
+                                </div>
+                              </div>
+                              <span style={{ fontSize: '11px', fontWeight: 800, color: 'var(--hause-price)' }} className="hause-num">
+                                {m.hause_stamps}/10
+                              </span>
+                            </button>
+                          ))
+                        ) : (
+                          <div style={{ padding: '12px', textAlign: 'center', fontSize: '12px', color: 'var(--hause-ink-soft)' }}>
+                            {allMembers.length === 0 ? 'Belum ada member aktif.' : 'Member tidak ditemukan.'}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
-              {/* Cart Items List */}
               <div
                 style={{
                   flex: 1,
                   overflowY: 'auto',
-                  padding: '16px',
+                  padding: '12px 14px',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '12px',
+                  gap: '8px',
+                  background: 'var(--hause-surface)',
                 }}
               >
                 {cart.length === 0 ? (
@@ -1449,15 +1342,15 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                       flexDirection: 'column',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      color: 'rgba(255, 255, 255, 0.3)',
+                      color: 'var(--hause-ink-soft)',
                       gap: '8px',
-                      padding: '30px 0',
+                      padding: '36px 0',
                     }}
                   >
-                    <ShoppingCart size={36} strokeWidth={1.5} />
-                    <span style={{ fontSize: '13px' }}>Keranjang masih kosong</span>
-                    <span style={{ fontSize: '11px', color: 'rgba(255, 255, 255, 0.2)' }}>
-                      Pilih menu di sebelah kiri untuk menambah
+                    <ShoppingCart size={34} strokeWidth={1.5} />
+                    <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--hause-ink-muted)' }}>Keranjang masih kosong</span>
+                    <span style={{ fontSize: '11.5px', textAlign: 'center' }}>
+                      Tap menu untuk mulai menambahkan pesanan
                     </span>
                   </div>
                 ) : (
@@ -1466,65 +1359,51 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                       <div
                         key={item.product.id}
                         style={{
-                          background: 'rgba(255, 255, 255, 0.04)',
-                          borderRadius: '10px',
+                          background: 'var(--hause-surface-elevated)',
+                          borderRadius: '12px',
                           padding: '10px 12px',
-                          border: '1px solid rgba(255, 255, 255, 0.06)',
+                          border: '1px solid var(--hause-border)',
                         }}
                       >
-                        <div
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'flex-start',
-                          }}
-                        >
-                          <div>
-                            <div style={{ fontSize: '12px', fontWeight: 700, color: '#fff' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: '13px', fontWeight: 800, color: 'var(--hause-ink)' }}>
                               {item.product.name}
                             </div>
-                            <div style={{ fontSize: '11px', color: '#E0B88A', fontWeight: 600 }}>
-                              Rp {item.product.price.toLocaleString('id-ID')}
+                            <div style={{ fontSize: '12px', color: 'var(--hause-price)', fontWeight: 700 }} className="hause-num">
+                              Rp {(item.product.price * item.quantity).toLocaleString('id-ID')}
                             </div>
                           </div>
 
-                          {/* Stepper Buttons */}
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
                             <button
                               onClick={() => handleUpdateQuantity(item.product.id, -1)}
                               style={{
-                                width: '24px',
-                                height: '24px',
-                                borderRadius: '6px',
-                                border: '1px solid rgba(255, 255, 255, 0.15)',
-                                background: 'rgba(255, 255, 255, 0.05)',
-                                color: '#fff',
+                                width: '28px',
+                                height: '28px',
+                                borderRadius: '8px',
+                                border: '1px solid var(--hause-border-strong)',
+                                background: 'var(--hause-surface)',
+                                color: 'var(--hause-ink)',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
                                 cursor: 'pointer',
                               }}
                             >
-                              <Minus size={12} />
+                              <Minus size={13} />
                             </button>
-                            <span
-                              style={{
-                                fontSize: '13px',
-                                fontWeight: 700,
-                                minWidth: '18px',
-                                textAlign: 'center',
-                              }}
-                            >
+                            <span style={{ fontSize: '13px', fontWeight: 800, minWidth: '20px', textAlign: 'center', color: 'var(--hause-ink)' }} className="hause-num">
                               {item.quantity}
                             </span>
                             <button
                               onClick={() => handleUpdateQuantity(item.product.id, 1)}
                               style={{
-                                width: '24px',
-                                height: '24px',
-                                borderRadius: '6px',
-                                border: '1px solid rgba(255, 255, 255, 0.15)',
-                                background: 'rgba(255, 255, 255, 0.05)',
+                                width: '28px',
+                                height: '28px',
+                                borderRadius: '8px',
+                                border: '1px solid var(--hause-maroon)',
+                                background: 'var(--hause-maroon)',
                                 color: '#fff',
                                 display: 'flex',
                                 alignItems: 'center',
@@ -1532,55 +1411,38 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                                 cursor: 'pointer',
                               }}
                             >
-                              <Plus size={12} />
+                              <Plus size={13} />
                             </button>
                             <button
                               onClick={() => handleRemoveFromCart(item.product.id)}
                               style={{
                                 background: 'transparent',
                                 border: 'none',
-                                color: 'rgba(239, 68, 68, 0.7)',
+                                color: 'var(--hause-danger)',
                                 cursor: 'pointer',
                                 padding: '4px',
-                                marginLeft: '4px',
+                                marginLeft: '2px',
                               }}
                             >
-                              <Trash2 size={13} />
+                              <Trash2 size={14} />
                             </button>
                           </div>
                         </div>
 
-                        {/* Notes / Customization field */}
                         {editingNoteItemId === item.product.id ? (
-                          <div style={{ display: 'flex', gap: '6px', marginTop: '4px' }}>
+                          <div style={{ display: 'flex', gap: '6px', marginTop: '6px' }}>
                             <input
                               type="text"
-                              placeholder="Catatan (e.g. less sugar)..."
+                              placeholder="Catatan (e.g. less sugar, oat milk)..."
                               value={itemNoteInput}
                               onChange={(e) => setItemNoteInput(e.target.value)}
-                              style={{
-                                flex: 1,
-                                padding: '4px 8px',
-                                borderRadius: '4px',
-                                background: 'rgba(255,255,255,0.08)',
-                                border: '1px solid rgba(255,255,255,0.2)',
-                                color: '#fff',
-                                fontSize: '11px',
-                                outline: 'none',
-                              }}
+                              className="hause-input"
+                              style={{ padding: '5px 8px', fontSize: '11.5px' }}
                             />
                             <button
                               onClick={() => handleSaveItemNote(item.product.id)}
-                              style={{
-                                padding: '4px 8px',
-                                borderRadius: '4px',
-                                border: 'none',
-                                background: '#622128',
-                                color: '#fff',
-                                fontSize: '10px',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                              }}
+                              className="hause-btn-primary"
+                              style={{ padding: '5px 12px', fontSize: '11px', borderRadius: '8px' }}
                             >
                               OK
                             </button>
@@ -1592,13 +1454,15 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                               setItemNoteInput(item.notes || '')
                             }}
                             style={{
-                              fontSize: '10px',
-                              color: item.notes ? '#E0B88A' : 'rgba(255,255,255,0.3)',
+                              fontSize: '11px',
+                              marginTop: '4px',
+                              color: item.notes ? 'var(--hause-gold)' : 'var(--hause-ink-soft)',
                               cursor: 'pointer',
+                              fontWeight: item.notes ? 600 : 500,
                               fontStyle: item.notes ? 'normal' : 'italic',
                             }}
                           >
-                            {item.notes ? `* Catatan: ${item.notes}` : '+ Tambah catatan menu'}
+                            {item.notes ? `Catatan: ${item.notes}` : '+ Tambah catatan menu'}
                           </div>
                         )}
                       </div>
@@ -1607,106 +1471,106 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                 )}
               </div>
 
-              {/* Cart Financial Summary & Action Buttons */}
               <div
                 style={{
-                  padding: '14px 16px',
-                  borderTop: '1px solid rgba(255, 255, 255, 0.08)',
-                  background: 'rgba(18, 18, 22, 0.9)',
+                  padding: '12px 14px 16px',
+                  borderTop: '1px solid var(--hause-border)',
+                  background: 'var(--hause-surface-elevated)',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '10px',
+                  gap: '8px',
                 }}
               >
-                {/* Subtotal */}
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    fontSize: '12px',
-                    color: 'rgba(255,255,255,0.6)',
-                  }}
-                >
-                  <span>Subtotal ({totalItemCount} item):</span>
-                  <span>Rp {cartSubtotal.toLocaleString('id-ID')}</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: 'var(--hause-ink-muted)' }}>
+                  <span>Subtotal ({totalItemCount} item)</span>
+                  <span className="hause-num" style={{ fontWeight: 700 }}>Rp {cartSubtotal.toLocaleString('id-ID')}</span>
                 </div>
 
-                {/* Discount */}
                 {effectiveDiscount > 0 && (
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      fontSize: '12px',
-                      color: '#ef4444',
-                    }}
-                  >
-                    <span>Diskon:</span>
-                    <span>-Rp {effectiveDiscount.toLocaleString('id-ID')}</span>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: 'var(--hause-ink)', fontWeight: 600 }}>
+                    <span>{selectedMember ? `Diskon Member (${discountPercent}% · bulat 1rb)` : 'Diskon'}</span>
+                    <span className="hause-num">-Rp {effectiveDiscount.toLocaleString('id-ID')}</span>
                   </div>
                 )}
 
-                {/* Grand Total */}
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'baseline',
-                    borderTop: '1px dashed rgba(255, 255, 255, 0.1)',
-                    paddingTop: '8px',
-                  }}
-                >
-                  <span style={{ fontSize: '13px', fontWeight: 600 }}>Total Tagihan:</span>
-                  <span style={{ fontSize: '20px', fontWeight: 800, color: '#E0B88A' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', borderTop: '1px dashed var(--hause-border-strong)', paddingTop: '8px' }}>
+                  <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--hause-ink)' }}>Total Tagihan</span>
+                  <span style={{ fontSize: '21px', fontWeight: 800, color: 'var(--hause-price)' }} className="hause-num">
                     Rp {cartTotal.toLocaleString('id-ID')}
                   </span>
                 </div>
 
-                {/* Action Buttons: Open Bill & Bayar */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.6fr', gap: '8px' }}>
+                {/* Quick Payment Method Picker (Cash / QRIS) */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                  {(
+                    [
+                      { id: 'CASH', label: 'Cash' },
+                      { id: 'QRIS', label: 'QRIS' },
+                    ] as const
+                  ).map((pm) => {
+                    const active = preferredPayMethod === pm.id
+                    return (
+                      <button
+                        key={pm.id}
+                        type="button"
+                        onClick={() => setPreferredPayMethod(pm.id)}
+                        style={{
+                          padding: '8px 6px',
+                          borderRadius: '9px',
+                          border: active ? '1.5px solid var(--hause-maroon)' : '1px solid var(--hause-border)',
+                          background: active ? 'var(--hause-maroon-soft)' : 'var(--hause-surface)',
+                          color: active ? 'var(--hause-price)' : 'var(--hause-ink-muted)',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {pm.label}
+                      </button>
+                    )
+                  })}
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.6fr', gap: '8px', marginTop: '2px' }}>
                   <button
-                    onClick={handleOpenBill}
+                    onClick={() => {
+                      setMobileCartOpen(false)
+                      handleOpenBill()
+                    }}
                     disabled={cart.length === 0}
+                    className="hause-btn-secondary"
                     style={{
-                      padding: '12px',
-                      borderRadius: '10px',
-                      border: '1px solid rgba(255, 255, 255, 0.15)',
-                      background: 'rgba(255, 255, 255, 0.05)',
-                      color: cart.length === 0 ? 'rgba(255,255,255,0.3)' : '#fff',
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      cursor: cart.length === 0 ? 'not-allowed' : 'pointer',
+                      padding: '13px 10px',
+                      fontSize: '12.5px',
+                      opacity: cart.length === 0 ? 0.45 : 1,
                     }}
                   >
                     Open Bill
                   </button>
 
                   <button
-                    onClick={handleProceedCheckout}
+                    onClick={() => {
+                      setMobileCartOpen(false)
+                      handleProceedCheckout()
+                    }}
                     disabled={cart.length === 0}
+                    className="hause-btn-primary"
                     style={{
-                      padding: '12px',
-                      borderRadius: '10px',
-                      border: 'none',
-                      background: cart.length === 0 ? 'rgba(255,255,255,0.1)' : '#622128',
-                      color: cart.length === 0 ? 'rgba(255,255,255,0.3)' : '#fff',
+                      padding: '13px 14px',
                       fontSize: '14px',
-                      fontWeight: 800,
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                       gap: '8px',
-                      cursor: cart.length === 0 ? 'not-allowed' : 'pointer',
-                      boxShadow:
-                        cart.length === 0 ? 'none' : '0 4px 16px rgba(98, 33, 40, 0.4)',
+                      boxShadow: cart.length === 0 ? 'none' : '0 6px 18px rgba(98, 33, 40, 0.28)',
                     }}
                   >
-                    <CreditCard size={16} /> Bayar (POS)
+                    <CreditCard size={16} /> Bayar Sekarang
                   </button>
                 </div>
               </div>
-            </div>
-          </>
+            </aside>
+          </div>
         )}
 
         {/* ─── Sub-Tab: Open Bills ─────────────────────────── */}
@@ -1717,7 +1581,7 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                 <h3 style={{ fontSize: '18px', fontWeight: 700, margin: 0 }}>
                   Daftar Pesanan Belum Selesai (Open Bill)
                 </h3>
-                <p style={{ fontSize: '12px', color: 'rgba(255,255,255,0.4)', margin: '4px 0 0' }}>
+                <p style={{ fontSize: '12px', color: 'var(--hause-ink-soft)', margin: '4px 0 0' }}>
                   Pesanan yang disimpan sementara sebelum pembayaran
                 </p>
               </div>
@@ -1727,9 +1591,9 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                   style={{
                     padding: '40px',
                     textAlign: 'center',
-                    background: 'rgba(255,255,255,0.03)',
+                    background: 'var(--hause-surface)',
                     borderRadius: '12px',
-                    color: 'rgba(255,255,255,0.4)',
+                    color: 'var(--hause-ink-soft)',
                     fontSize: '13px',
                   }}
                 >
@@ -1743,8 +1607,8 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                       style={{
                         padding: '16px',
                         borderRadius: '12px',
-                        background: 'rgba(255, 255, 255, 0.04)',
-                        border: '1px solid rgba(255, 255, 255, 0.08)',
+                        background: 'var(--hause-surface)',
+                        border: '1px solid var(--hause-border)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
@@ -1752,7 +1616,7 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                     >
                       <div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <span style={{ fontWeight: 700, fontSize: '14px', color: '#fff' }}>
+                          <span style={{ fontWeight: 700, fontSize: '14px', color: 'var(--hause-ink)' }}>
                             #{ord.order_number}
                           </span>
                           <span
@@ -1760,7 +1624,7 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                               fontSize: '10px',
                               background: 'rgba(98, 33, 40, 0.4)',
                               border: '1px solid rgba(139, 26, 26, 0.6)',
-                              color: '#E0B88A',
+                              color: 'var(--hause-price)',
                               padding: '2px 8px',
                               borderRadius: '10px',
                               fontWeight: 700,
@@ -1771,7 +1635,7 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                               : 'Takeaway'}
                           </span>
                           {ord.customer_name && (
-                            <span style={{ fontSize: '12px', color: 'rgba(255,255,255,0.7)' }}>
+                            <span style={{ fontSize: '12px', color: 'var(--hause-ink-muted)' }}>
                               • {ord.customer_name}
                             </span>
                           )}
@@ -1780,7 +1644,7 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                         <div
                           style={{
                             fontSize: '11px',
-                            color: 'rgba(255,255,255,0.4)',
+                            color: 'var(--hause-ink-soft)',
                             marginTop: '6px',
                           }}
                         >
@@ -1790,10 +1654,10 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
                         <div style={{ textAlign: 'right' }}>
-                          <div style={{ fontSize: '15px', fontWeight: 800, color: '#E0B88A' }}>
+                          <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--hause-price)' }}>
                             Rp {ord.total_amount.toLocaleString('id-ID')}
                           </div>
-                          <div style={{ fontSize: '10px', color: 'rgba(255,255,255,0.3)' }}>
+                          <div style={{ fontSize: '10px', color: 'var(--hause-ink-soft)' }}>
                             {new Date(ord.created_at).toLocaleTimeString('id-ID', {
                               hour: '2-digit',
                               minute: '2-digit',
@@ -1819,7 +1683,7 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                           </button>
                           {role === 'owner' && (
                             <button
-                              onClick={() => handleCancelOpenBill(ord.id)}
+                              onClick={() => handleCancelOpenBill(ord.id, ord.order_number)}
                               style={{
                                 padding: '8px 12px',
                                 borderRadius: '8px',
@@ -1851,31 +1715,116 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                 <h3 style={{ fontSize: '18px', fontWeight: 700, margin: 0 }}>
                   Riwayat Struk & Transaksi Méra Hause
                 </h3>
-                <p style={{ fontSize: '12px', color: 'rgba(255,255,255,0.4)', margin: '4px 0 0' }}>
+                <p style={{ fontSize: '12px', color: 'var(--hause-ink-soft)', margin: '4px 0 0' }}>
                   Daftar transaksi yang telah dibayar lunas
                 </p>
               </div>
 
-              {/* Security Lock Banner for Crew (Nona, Izza & Bhagas) */}
+              {/* Security Lock Banner for Crew */}
               {role !== 'owner' && (
                 <div
                   style={{
                     display: 'flex',
                     alignItems: 'center',
                     gap: '8px',
-                    fontSize: '11px',
-                    color: 'rgba(255,255,255,0.55)',
-                    background: 'rgba(255,255,255,0.03)',
+                    fontSize: '11.5px',
+                    color: 'var(--hause-ink-muted)',
+                    background: 'var(--hause-surface)',
                     padding: '10px 14px',
                     borderRadius: '10px',
                     marginBottom: '16px',
-                    border: '1px solid rgba(255,255,255,0.08)',
+                    border: '1px solid var(--hause-border)',
                   }}
                 >
-                  <Lock size={14} color="#E0B88A" />
+                  <Lock size={14} color="#E0B88A" style={{ flexShrink: 0 }} />
                   <span>
-                    Riwayat pesanan terkunci permanen. Penghapusan struk dan pembatalan transaksi hanya dapat diakses oleh <strong>Owner</strong>.
+                    Salah input? Klik <strong>Ajukan Void</strong> lalu langsung input ulang transaksi yang benar. Owner akan menyetujui saat sempat.
                   </span>
+                </div>
+              )}
+
+              {/* Owner Pending Void Approval Panel */}
+              {role === 'owner' && pendingVoidOrders.length > 0 && (
+                <div
+                  style={{
+                    marginBottom: '16px',
+                    padding: '14px',
+                    borderRadius: '12px',
+                    background: 'rgba(217, 119, 6, 0.08)',
+                    border: '1px solid rgba(217, 119, 6, 0.35)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <span style={{ fontSize: '12.5px', fontWeight: 800, color: '#d97706' }}>
+                      Pengajuan Void Menunggu Approval ({pendingVoidOrders.length})
+                    </span>
+                  </div>
+                  {pendingVoidOrders.map((ord) => {
+                    const req = parseVoidRequest(ord.notes)
+                    if (!req) return null
+                    return (
+                      <div
+                        key={`req-${ord.id}`}
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: '10px',
+                          background: 'var(--hause-surface)',
+                          border: '1px solid var(--hause-border)',
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '10px',
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--hause-ink)' }}>
+                            #{ord.order_number} · Rp {ord.total_amount.toLocaleString('id-ID')}
+                          </div>
+                          <div style={{ fontSize: '11.5px', color: 'var(--hause-ink-muted)', marginTop: '2px' }}>
+                            Alasan: <strong>{req.reason}</strong> · oleh {req.by} ({req.at})
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          <button
+                            onClick={() => handleRejectVoidRequest(ord)}
+                            style={{
+                              padding: '7px 11px',
+                              borderRadius: '8px',
+                              border: '1px solid var(--hause-border-strong)',
+                              background: 'transparent',
+                              color: 'var(--hause-ink-muted)',
+                              fontSize: '11.5px',
+                              fontWeight: 600,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            Tolak
+                          </button>
+                          <button
+                            onClick={() =>
+                              handleVoidPaidOrder(ord.id, ord.order_number, req.reason, req.by)
+                            }
+                            style={{
+                              padding: '7px 12px',
+                              borderRadius: '8px',
+                              border: 'none',
+                              background: '#dc2626',
+                              color: '#fff',
+                              fontSize: '11.5px',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            Setujui Void
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
                 </div>
               )}
 
@@ -1884,9 +1833,9 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                   style={{
                     padding: '40px',
                     textAlign: 'center',
-                    background: 'rgba(255,255,255,0.03)',
+                    background: 'var(--hause-surface)',
                     borderRadius: '12px',
-                    color: 'rgba(255,255,255,0.4)',
+                    color: 'var(--hause-ink-soft)',
                     fontSize: '13px',
                   }}
                 >
@@ -1894,29 +1843,35 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                 </div>
               ) : (
                 <div style={{ display: 'grid', gap: '10px' }}>
-                  {paidOrders.map((ord) => (
+                  {paidOrders.map((ord) => {
+                    const voidReq = parseVoidRequest(ord.notes)
+                    return (
                     <div
                       key={ord.id}
                       style={{
                         padding: '16px',
                         borderRadius: '12px',
-                        background: 'rgba(255, 255, 255, 0.04)',
-                        border: '1px solid rgba(255, 255, 255, 0.08)',
+                        background: 'var(--hause-surface)',
+                        border: voidReq
+                          ? '1px solid rgba(217, 119, 6, 0.45)'
+                          : '1px solid var(--hause-border)',
                         display: 'flex',
+                        flexWrap: 'wrap',
                         alignItems: 'center',
                         justifyContent: 'space-between',
+                        gap: '12px',
                       }}
                     >
                       <div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <span style={{ fontWeight: 700, fontSize: '14px', color: '#fff' }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+                          <span style={{ fontWeight: 700, fontSize: '14px', color: 'var(--hause-ink)' }}>
                             #{ord.order_number}
                           </span>
                           <span
                             style={{
                               fontSize: '10px',
                               background: 'rgba(34, 197, 94, 0.15)',
-                              color: '#4ade80',
+                              color: 'var(--hause-emerald)',
                               border: '1px solid rgba(34, 197, 94, 0.3)',
                               padding: '2px 8px',
                               borderRadius: '10px',
@@ -1925,7 +1880,22 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                           >
                             LUNAS ({ord.payment_method})
                           </span>
-                          <span style={{ fontSize: '12px', color: 'rgba(255,255,255,0.6)' }}>
+                          {voidReq && (
+                            <span
+                              style={{
+                                fontSize: '10px',
+                                background: 'rgba(217, 119, 6, 0.14)',
+                                color: '#d97706',
+                                border: '1px solid rgba(217, 119, 6, 0.35)',
+                                padding: '2px 8px',
+                                borderRadius: '10px',
+                                fontWeight: 700,
+                              }}
+                            >
+                              Menunggu Void · {voidReq.reason}
+                            </span>
+                          )}
+                          <span style={{ fontSize: '12px', color: 'var(--hause-ink-muted)' }}>
                             • {ord.order_type === 'DINE_IN' ? `Meja ${ord.table_number || '-'}` : 'Takeaway'}
                           </span>
                         </div>
@@ -1933,7 +1903,7 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                         <div
                           style={{
                             fontSize: '11px',
-                            color: 'rgba(255,255,255,0.4)',
+                            color: 'var(--hause-ink-soft)',
                             marginTop: '6px',
                           }}
                         >
@@ -1943,10 +1913,10 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
                         <div style={{ textAlign: 'right' }}>
-                          <div style={{ fontSize: '15px', fontWeight: 800, color: '#E0B88A' }}>
+                          <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--hause-price)' }}>
                             Rp {ord.total_amount.toLocaleString('id-ID')}
                           </div>
-                          <div style={{ fontSize: '10px', color: 'rgba(255,255,255,0.3)' }}>
+                          <div style={{ fontSize: '10px', color: 'var(--hause-ink-soft)' }}>
                             {new Date(ord.created_at).toLocaleTimeString('id-ID', {
                               hour: '2-digit',
                               minute: '2-digit',
@@ -1956,16 +1926,19 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                           <button
-                            onClick={() => setReprintOrder(ord)}
+                            onClick={() => {
+                              setReprintMode('customer')
+                              setReprintOrder(ord)
+                            }}
                             style={{
                               display: 'flex',
                               alignItems: 'center',
                               gap: '6px',
                               padding: '8px 12px',
                               borderRadius: '8px',
-                              border: '1px solid rgba(255, 255, 255, 0.15)',
-                              background: 'rgba(255, 255, 255, 0.05)',
-                              color: '#fff',
+                              border: '1px solid var(--hause-border-strong)',
+                              background: 'var(--hause-surface-soft)',
+                              color: 'var(--hause-ink)',
                               fontSize: '11px',
                               fontWeight: 600,
                               cursor: 'pointer',
@@ -1974,9 +1947,41 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                             <Printer size={13} /> Cetak Struk
                           </button>
 
+                          {role !== 'owner' && !voidReq && (
+                            <button
+                              onClick={() => {
+                                setVoidRequestTarget(ord)
+                                setVoidRequestReason('')
+                              }}
+                              title="Ajukan pembatalan transaksi ke Owner"
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                padding: '8px 10px',
+                                borderRadius: '8px',
+                                border: '1px solid rgba(217, 119, 6, 0.35)',
+                                background: 'rgba(217, 119, 6, 0.1)',
+                                color: '#d97706',
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              Ajukan Void
+                            </button>
+                          )}
+
                           {role === 'owner' && (
                             <button
-                              onClick={() => handleVoidPaidOrder(ord.id, ord.order_number)}
+                              onClick={() =>
+                                handleVoidPaidOrder(
+                                  ord.id,
+                                  ord.order_number,
+                                  voidReq?.reason || '',
+                                  voidReq?.by
+                                )
+                              }
                               title="Batalkan / Void Transaksi (Khusus Owner)"
                               style={{
                                 display: 'flex',
@@ -1998,887 +2003,13 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                         </div>
                       </div>
                     </div>
-                  ))}
+                  )})}
                 </div>
               )}
             </div>
           </div>
         )}
 
-        {/* ─── Sub-Tab: Pengeluaran Operasional Harian ──────── */}
-        {activeTab === 'expenses' && (
-          <div style={{ flex: 1, padding: '24px', overflowY: 'auto' }}>
-            <div style={{ maxWidth: '820px', margin: '0 auto' }}>
-              {/* Header */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-                <div>
-                  <h3 style={{ fontSize: '18px', fontWeight: 700, margin: 0 }}>
-                    Pengeluaran Harian Méra Hause
-                  </h3>
-                  <p style={{ fontSize: '12px', color: 'rgba(255,255,255,0.4)', margin: '4px 0 0' }}>
-                    Catat pembelian bahan baku, es batu, cup, dan belanja harian cafe
-                  </p>
-                </div>
-                <div style={{ fontSize: '12px', color: '#E0B88A', fontWeight: 600, background: 'rgba(98, 33, 40, 0.25)', padding: '6px 12px', borderRadius: '8px', border: '1px solid rgba(139, 26, 26, 0.4)' }}>
-                  Hari ini: {new Date().toLocaleDateString('id-ID', { dateStyle: 'medium' })}
-                </div>
-              </div>
-
-              {/* Summary KPI Cards */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', marginBottom: '22px' }}>
-                <div style={{ background: 'rgba(98, 33, 40, 0.2)', border: '1px solid rgba(139, 26, 26, 0.4)', borderRadius: '12px', padding: '16px' }}>
-                  <div style={{ fontSize: '11px', color: '#E0B88A', fontWeight: 600 }}>TOTAL PENGELUARAN HARI INI</div>
-                  <div style={{ fontSize: '22px', fontWeight: 800, color: '#fff', marginTop: '6px' }}>
-                    Rp {totalExpensesToday.toLocaleString('id-ID')}
-                  </div>
-                  <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.4)', marginTop: '2px' }}>
-                    {todayExpenses.length} transaksi belanja
-                  </div>
-                </div>
-
-                <div style={{ background: 'rgba(255, 255, 255, 0.03)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '12px', padding: '16px' }}>
-                  <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.5)', fontWeight: 600 }}>DARI KAS LACI (TUNAI)</div>
-                  <div style={{ fontSize: '20px', fontWeight: 700, color: '#4ade80', marginTop: '6px' }}>
-                    Rp {cashExpensesToday.toLocaleString('id-ID')}
-                  </div>
-                  <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.3)', marginTop: '2px' }}>
-                    Memotong uang tunai di laci
-                  </div>
-                </div>
-
-                <div style={{ background: 'rgba(255, 255, 255, 0.03)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '12px', padding: '16px' }}>
-                  <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.5)', fontWeight: 600 }}>NON-TUNAI / QRIS</div>
-                  <div style={{ fontSize: '20px', fontWeight: 700, color: '#38bdf8', marginTop: '6px' }}>
-                    Rp {qrisExpensesToday.toLocaleString('id-ID')}
-                  </div>
-                  <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.3)', marginTop: '2px' }}>
-                    Transfer rekening / QRIS
-                  </div>
-                </div>
-              </div>
-
-              {/* Input Form Card */}
-              <div style={{ background: 'rgba(255, 255, 255, 0.04)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '14px', padding: '20px', marginBottom: '24px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '14px' }}>
-                  <Plus size={16} color="#E0B88A" />
-                  <h4 style={{ fontSize: '14px', fontWeight: 700, margin: 0, color: '#fff' }}>Input Pengeluaran Baru</h4>
-                </div>
-
-                {/* Quick Presets */}
-                <div style={{ marginBottom: '14px' }}>
-                  <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.4)', marginBottom: '8px', fontWeight: 600 }}>Pilihan Cepat Cafe:</div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                    {[
-                      { label: '🧊 Es Batu Kristal', name: 'Es Batu Kristal', cat: 'Cafe: Es Batu & Air' },
-                      { label: '🥛 Susu UHT Diamond', name: 'Susu UHT Diamond', cat: 'Cafe: Bahan Baku' },
-                      { label: '🥤 Cup 16oz + Sedotan', name: 'Cup 16oz + Sedotan + Lid', cat: 'Cafe: Kemasan & Cup' },
-                      { label: '💧 Air Galon Aqua', name: 'Air Galon Aqua', cat: 'Cafe: Es Batu & Air' },
-                      { label: '🔥 Gas Elpiji 3kg', name: 'Gas Elpiji 3kg', cat: 'Cafe: Operasional' },
-                      { label: '🧻 Tissue & Plastik', name: 'Tissue & Plastik Takeaway', cat: 'Cafe: Operasional' },
-                    ].map((p) => (
-                      <button
-                        key={p.name}
-                        type="button"
-                        onClick={() => {
-                          setExpenseKeterangan(p.name)
-                          setExpenseKategori(p.cat)
-                        }}
-                        style={{
-                          padding: '5px 10px',
-                          borderRadius: '6px',
-                          border: '1px solid rgba(255,255,255,0.1)',
-                          background: 'rgba(255,255,255,0.04)',
-                          color: 'rgba(255,255,255,0.7)',
-                          fontSize: '11px',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {p.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <form onSubmit={handleAddExpense} style={{ display: 'grid', gap: '12px' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '10px' }}>
-                    <div>
-                      <label style={{ display: 'block', fontSize: '11px', color: 'rgba(255,255,255,0.5)', marginBottom: '4px', fontWeight: 600 }}>
-                        Keterangan Belanja / Pengeluaran *
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Contoh: Beli Es Batu 2 Karung, Susu UHT, dsb..."
-                        value={expenseKeterangan}
-                        onChange={(e) => setExpenseKeterangan(e.target.value)}
-                        style={{
-                          width: '100%',
-                          boxSizing: 'border-box',
-                          padding: '10px 12px',
-                          borderRadius: '8px',
-                          background: 'rgba(255, 255, 255, 0.06)',
-                          border: '1px solid rgba(255, 255, 255, 0.12)',
-                          color: '#fff',
-                          fontSize: '13px',
-                          outline: 'none',
-                        }}
-                      />
-                    </div>
-
-                    <div>
-                      <label style={{ display: 'block', fontSize: '11px', color: 'rgba(255,255,255,0.5)', marginBottom: '4px', fontWeight: 600 }}>
-                        Nominal (Rp) *
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="0"
-                        value={expenseJumlah ? Number(expenseJumlah.replace(/\D/g, '')).toLocaleString('id-ID') : ''}
-                        onChange={(e) => setExpenseJumlah(e.target.value.replace(/\D/g, ''))}
-                        style={{
-                          width: '100%',
-                          boxSizing: 'border-box',
-                          padding: '10px 12px',
-                          borderRadius: '8px',
-                          background: 'rgba(255, 255, 255, 0.06)',
-                          border: '1px solid rgba(255, 255, 255, 0.12)',
-                          color: '#E0B88A',
-                          fontSize: '14px',
-                          fontWeight: 700,
-                          outline: 'none',
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr auto', gap: '10px', alignItems: 'flex-end' }}>
-                    <div>
-                      <label style={{ display: 'block', fontSize: '11px', color: 'rgba(255,255,255,0.5)', marginBottom: '4px', fontWeight: 600 }}>
-                        Kategori Pengeluaran
-                      </label>
-                      <select
-                        value={expenseKategori}
-                        onChange={(e) => setExpenseKategori(e.target.value)}
-                        style={{
-                          width: '100%',
-                          padding: '10px 12px',
-                          borderRadius: '8px',
-                          background: '#1c1c20',
-                          border: '1px solid rgba(255, 255, 255, 0.12)',
-                          color: '#fff',
-                          fontSize: '12px',
-                          outline: 'none',
-                        }}
-                      >
-                        <option value="Cafe: Bahan Baku">☕ Bahan Baku (Kopi, Susu, Sirup, Powder)</option>
-                        <option value="Cafe: Es Batu & Air">🧊 Es Batu & Air Galon</option>
-                        <option value="Cafe: Kemasan & Cup">📦 Kemasan (Cup, Sedotan, Plastik, Seal)</option>
-                        <option value="Cafe: Operasional">🧹 Operasional (Gas, Sabun, Tissue, Lap)</option>
-                        <option value="Cafe: Lain-lain">📝 Lain-lain</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label style={{ display: 'block', fontSize: '11px', color: 'rgba(255,255,255,0.5)', marginBottom: '4px', fontWeight: 600 }}>
-                        Sumber Dana (Metode Bayar)
-                      </label>
-                      <div style={{ display: 'flex', gap: '6px' }}>
-                        <button
-                          type="button"
-                          onClick={() => setExpenseMetode('CASH')}
-                          style={{
-                            flex: 1,
-                            padding: '9px 10px',
-                            borderRadius: '8px',
-                            border: expenseMetode === 'CASH' ? '1.5px solid rgba(139, 26, 26, 0.8)' : '1px solid rgba(255,255,255,0.1)',
-                            background: expenseMetode === 'CASH' ? '#622128' : 'rgba(255,255,255,0.04)',
-                            color: expenseMetode === 'CASH' ? '#fff' : 'rgba(255,255,255,0.6)',
-                            fontSize: '11px',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          Tunai (Kas)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setExpenseMetode('QRIS')}
-                          style={{
-                            flex: 1,
-                            padding: '9px 10px',
-                            borderRadius: '8px',
-                            border: expenseMetode === 'QRIS' ? '1.5px solid rgba(139, 26, 26, 0.8)' : '1px solid rgba(255,255,255,0.1)',
-                            background: expenseMetode === 'QRIS' ? '#622128' : 'rgba(255,255,255,0.04)',
-                            color: expenseMetode === 'QRIS' ? '#fff' : 'rgba(255,255,255,0.6)',
-                            fontSize: '11px',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          Non-Tunai
-                        </button>
-                      </div>
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={expenseSubmitting || !expenseKeterangan.trim() || !expenseJumlah}
-                      style={{
-                        padding: '10px 20px',
-                        borderRadius: '8px',
-                        border: 'none',
-                        background: '#622128',
-                        color: '#fff',
-                        fontSize: '13px',
-                        fontWeight: 700,
-                        cursor: expenseSubmitting || !expenseKeterangan.trim() || !expenseJumlah ? 'not-allowed' : 'pointer',
-                        opacity: expenseSubmitting || !expenseKeterangan.trim() || !expenseJumlah ? 0.5 : 1,
-                        boxShadow: '0 4px 14px rgba(98, 33, 40, 0.4)',
-                        height: '42px',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {expenseSubmitting ? 'Menyimpan...' : '+ Simpan Pengeluaran'}
-                    </button>
-                  </div>
-                </form>
-              </div>
-
-              {/* Expense History List */}
-              <div>
-                <h4 style={{ fontSize: '14px', fontWeight: 700, marginBottom: '12px', color: '#fff' }}>
-                  Daftar Pengeluaran Hari Ini ({todayExpenses.length})
-                </h4>
-
-                {todayExpenses.length === 0 ? (
-                  <div style={{ padding: '36px', textAlign: 'center', background: 'rgba(255,255,255,0.02)', borderRadius: '12px', color: 'rgba(255,255,255,0.4)', fontSize: '13px' }}>
-                    Belum ada pengeluaran yang dicatat hari ini.
-                  </div>
-                ) : (
-                  <div style={{ display: 'grid', gap: '8px' }}>
-                    {todayExpenses.map((exp) => (
-                      <div
-                        key={exp.id}
-                        style={{
-                          padding: '14px 16px',
-                          borderRadius: '10px',
-                          background: 'rgba(255, 255, 255, 0.04)',
-                          border: '1px solid rgba(255, 255, 255, 0.06)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                        }}
-                      >
-                        <div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <span style={{ fontWeight: 700, fontSize: '13px', color: '#fff' }}>
-                              {exp.keterangan}
-                            </span>
-                            <span
-                              style={{
-                                fontSize: '10px',
-                                background: 'rgba(98, 33, 40, 0.35)',
-                                border: '1px solid rgba(139, 26, 26, 0.5)',
-                                color: '#E0B88A',
-                                padding: '2px 8px',
-                                borderRadius: '6px',
-                                fontWeight: 600,
-                              }}
-                            >
-                              {exp.kategori.replace('Cafe: ', '')}
-                            </span>
-                            <span
-                              style={{
-                                fontSize: '10px',
-                                background: exp.metode_bayar === 'CASH' ? 'rgba(34, 197, 94, 0.15)' : 'rgba(56, 189, 248, 0.15)',
-                                color: exp.metode_bayar === 'CASH' ? '#4ade80' : '#38bdf8',
-                                padding: '2px 6px',
-                                borderRadius: '6px',
-                                fontWeight: 700,
-                              }}
-                            >
-                              {exp.metode_bayar === 'CASH' ? 'KAS LACI' : 'NON-TUNAI'}
-                            </span>
-                          </div>
-                          <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.4)', marginTop: '4px' }}>
-                            {new Date(exp.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} • Dicatat oleh kru
-                          </div>
-                        </div>
-
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                          <div style={{ fontSize: '15px', fontWeight: 800, color: '#E0B88A' }}>
-                            -Rp {exp.jumlah.toLocaleString('id-ID')}
-                          </div>
-
-                          {role === 'owner' && (
-                            <button
-                              onClick={() => handleDeleteExpense(exp.id)}
-                              title="Hapus Pengeluaran (Khusus Owner)"
-                              style={{
-                                background: 'rgba(239, 68, 68, 0.1)',
-                                border: '1px solid rgba(239, 68, 68, 0.3)',
-                                color: '#ef4444',
-                                padding: '6px 10px',
-                                borderRadius: '6px',
-                                cursor: 'pointer',
-                                fontSize: '11px',
-                              }}
-                            >
-                              <Trash2 size={12} />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ─── Sub-Tab: Recap Harian ────────────────────────── */}
-        {/* ─── Sub-Tab: Recap Harian & Laporan Keuangan ─────── */}
-        {activeTab === 'recap' && (
-          <div style={{ flex: 1, padding: '24px', overflowY: 'auto' }}>
-            <div style={{ maxWidth: '860px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-              {/* Header & Actions Bar */}
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'flex-start',
-                  flexWrap: 'wrap',
-                  gap: '14px',
-                  paddingBottom: '16px',
-                  borderBottom: '1px solid rgba(255,255,255,0.08)',
-                }}
-              >
-                <div>
-                  <h3 style={{ fontSize: '20px', fontWeight: 800, margin: 0, color: '#fff' }}>
-                    Laporan Keuangan & Rekap Closing
-                  </h3>
-                  <p style={{ fontSize: '12px', color: 'rgba(255,255,255,0.45)', margin: '4px 0 0' }}>
-                    Ringkasan omset penjualan, rekonsiliasi kas laci kasir, dan performa menu
-                  </p>
-                </div>
-
-                {/* Quick Actions (Print & Share WA) */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  <button
-                    onClick={handleCopyWhatsApp}
-                    title="Salin Format Rekap WhatsApp"
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '8px 12px',
-                      borderRadius: '8px',
-                      border: '1px solid rgba(255,255,255,0.15)',
-                      background: 'rgba(255,255,255,0.05)',
-                      color: '#fff',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <Copy size={14} /> Salin WA
-                  </button>
-
-                  <button
-                    onClick={handleShareWhatsApp}
-                    title="Kirim Laporan Closing ke WhatsApp"
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '8px 14px',
-                      borderRadius: '8px',
-                      border: 'none',
-                      background: '#25D366',
-                      color: '#000',
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <Send size={14} /> Kirim WA
-                  </button>
-
-                  <button
-                    onClick={handleOpenPrintModal}
-                    title="Cetak Struk Rekap Closing (Bluetooth / Thermal)"
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '8px 14px',
-                      borderRadius: '8px',
-                      border: 'none',
-                      background: '#622128',
-                      color: '#fff',
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      boxShadow: '0 4px 12px rgba(98, 33, 40, 0.4)',
-                    }}
-                  >
-                    <Printer size={14} /> Cetak Struk Closing
-                  </button>
-                </div>
-              </div>
-
-              {/* Date Filter Bar */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: '12px',
-                  background: 'rgba(255,255,255,0.03)',
-                  border: '1px solid rgba(255,255,255,0.07)',
-                  borderRadius: '12px',
-                  padding: '12px 16px',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Calendar size={16} color="#E0B88A" />
-                  <span style={{ fontSize: '13px', fontWeight: 600, color: '#fff' }}>
-                    Periode:
-                  </span>
-                  <span style={{ fontSize: '13px', color: '#E0B88A', fontWeight: 700 }}>
-                    {new Date(selectedRecapDate + 'T00:00:00').toLocaleDateString('id-ID', {
-                      dateStyle: 'full',
-                    })}
-                  </span>
-                  {selectedRecapDate === todayWibDate && (
-                    <span
-                      style={{
-                        fontSize: '10px',
-                        background: 'rgba(34, 197, 94, 0.15)',
-                        color: '#4ade80',
-                        padding: '2px 8px',
-                        borderRadius: '6px',
-                        fontWeight: 700,
-                      }}
-                    >
-                      HARI INI
-                    </span>
-                  )}
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <button
-                    onClick={() => setSelectedRecapDate(todayWibDate)}
-                    style={{
-                      padding: '6px 12px',
-                      borderRadius: '8px',
-                      border: 'none',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      background: selectedRecapDate === todayWibDate ? '#622128' : 'rgba(255,255,255,0.06)',
-                      color: selectedRecapDate === todayWibDate ? '#fff' : 'rgba(255,255,255,0.7)',
-                    }}
-                  >
-                    Hari Ini
-                  </button>
-
-                  <button
-                    onClick={() => setSelectedRecapDate(yesterdayWibDate)}
-                    style={{
-                      padding: '6px 12px',
-                      borderRadius: '8px',
-                      border: 'none',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      background: selectedRecapDate === yesterdayWibDate ? '#622128' : 'rgba(255,255,255,0.06)',
-                      color: selectedRecapDate === yesterdayWibDate ? '#fff' : 'rgba(255,255,255,0.7)',
-                    }}
-                  >
-                    Kemarin
-                  </button>
-
-                  <input
-                    type="date"
-                    value={selectedRecapDate}
-                    onChange={(e) => {
-                      if (e.target.value) setSelectedRecapDate(e.target.value)
-                    }}
-                    style={{
-                      background: 'rgba(255,255,255,0.05)',
-                      border: '1px solid rgba(255,255,255,0.15)',
-                      borderRadius: '8px',
-                      color: '#fff',
-                      padding: '5px 10px',
-                      fontSize: '12px',
-                      outline: 'none',
-                    }}
-                  />
-                </div>
-              </div>
-
-              {/* KPI Cards Grid */}
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
-                  gap: '12px',
-                }}
-              >
-                <div
-                  style={{
-                    background: 'rgba(98, 33, 40, 0.25)',
-                    border: '1px solid rgba(139, 26, 26, 0.45)',
-                    borderRadius: '12px',
-                    padding: '16px',
-                  }}
-                >
-                  <div style={{ fontSize: '11px', color: '#E0B88A', fontWeight: 600 }}>
-                    TOTAL OMSET PENJUALAN
-                  </div>
-                  <div style={{ fontSize: '24px', fontWeight: 800, color: '#fff', marginTop: '6px' }}>
-                    Rp {dateRecap.omset.toLocaleString('id-ID')}
-                  </div>
-                  <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.4)', marginTop: '2px' }}>
-                    {dateRecap.orderCount} transaksi sukses
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    background: 'rgba(255, 255, 255, 0.03)',
-                    border: '1px solid rgba(255, 255, 255, 0.08)',
-                    borderRadius: '12px',
-                    padding: '16px',
-                  }}
-                >
-                  <div
-                    style={{
-                      fontSize: '11px',
-                      color: totalSelectedExpenses > 0 ? '#C89696' : 'rgba(255,255,255,0.5)',
-                      fontWeight: 600,
-                    }}
-                  >
-                    TOTAL PENGELUARAN
-                  </div>
-                  <div
-                    style={{
-                      fontSize: '24px',
-                      fontWeight: 800,
-                      color: totalSelectedExpenses > 0 ? '#C89696' : '#fff',
-                      marginTop: '6px',
-                    }}
-                  >
-                    -Rp {totalSelectedExpenses.toLocaleString('id-ID')}
-                  </div>
-                  <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.4)', marginTop: '2px' }}>
-                    {selectedDateExpenses.length} belanja operasional
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    background: 'rgba(34, 197, 94, 0.08)',
-                    border: '1px solid rgba(34, 197, 94, 0.25)',
-                    borderRadius: '12px',
-                    padding: '16px',
-                  }}
-                >
-                  <div style={{ fontSize: '11px', color: '#4ade80', fontWeight: 600 }}>
-                    KAS LACI BERSIH (TUNAI FISIK)
-                  </div>
-                  <div style={{ fontSize: '24px', fontWeight: 800, color: '#4ade80', marginTop: '6px' }}>
-                    Rp {dateRecap.netCashInDrawer.toLocaleString('id-ID')}
-                  </div>
-                  <div style={{ fontSize: '10px', color: 'rgba(255,255,255,0.4)', marginTop: '2px' }}>
-                    Tunai Masuk ({dateRecap.cashTotal.toLocaleString('id-ID')}) − Belanja ({cashSelectedExpenses.toLocaleString('id-ID')})
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    background: 'rgba(255, 255, 255, 0.03)',
-                    border: '1px solid rgba(255, 255, 255, 0.08)',
-                    borderRadius: '12px',
-                    padding: '16px',
-                  }}
-                >
-                  <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.5)', fontWeight: 600 }}>
-                    TOTAL CUP TERJUAL
-                  </div>
-                  <div style={{ fontSize: '24px', fontWeight: 800, color: '#fff', marginTop: '6px' }}>
-                    {dateRecap.totalCups} <span style={{ fontSize: '14px', fontWeight: 500 }}>cup</span>
-                  </div>
-                  <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.4)', marginTop: '2px' }}>
-                    {dateRecap.orderCount} pesanan selesai
-                  </div>
-                </div>
-              </div>
-
-              {/* Cash Register Reconciliation Highlight */}
-              <div
-                style={{
-                  background: 'rgba(255, 255, 255, 0.02)',
-                  border: '1px solid rgba(255, 255, 255, 0.06)',
-                  borderRadius: '12px',
-                  padding: '16px',
-                }}
-              >
-                <div style={{ fontSize: '13px', fontWeight: 700, color: '#fff', marginBottom: '10px' }}>
-                  💵 Rekonsiliasi Kas Laci (Serah Terima Shift)
-                </div>
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-                    gap: '12px',
-                    background: 'rgba(0,0,0,0.25)',
-                    padding: '12px',
-                    borderRadius: '10px',
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.45)' }}>Omset Tunai Masuk (+)</div>
-                    <div style={{ fontSize: '16px', fontWeight: 700, color: '#fff', marginTop: '3px' }}>
-                      Rp {dateRecap.cashTotal.toLocaleString('id-ID')}
-                    </div>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.45)' }}>Pengeluaran Kas Laci (−)</div>
-                    <div style={{ fontSize: '16px', fontWeight: 700, color: '#C89696', marginTop: '3px' }}>
-                      -Rp {cashSelectedExpenses.toLocaleString('id-ID')}
-                    </div>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '11px', color: '#4ade80', fontWeight: 700 }}>Uang Fisik Wajib di Laci (=)</div>
-                    <div style={{ fontSize: '18px', fontWeight: 800, color: '#4ade80', marginTop: '3px' }}>
-                      Rp {dateRecap.netCashInDrawer.toLocaleString('id-ID')}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Breakdown Payment Methods */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '12px', padding: '14px' }}>
-                  <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.5)', fontWeight: 600 }}>OMSET TUNAI (CASH MASUK)</div>
-                  <div style={{ fontSize: '18px', fontWeight: 700, color: '#fff', marginTop: '4px' }}>
-                    Rp {dateRecap.cashTotal.toLocaleString('id-ID')}
-                  </div>
-                </div>
-                <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: '12px', padding: '14px' }}>
-                  <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.5)', fontWeight: 600 }}>OMSET NON-TUNAI (QRIS / TRANSFER)</div>
-                  <div style={{ fontSize: '18px', fontWeight: 700, color: '#38bdf8', marginTop: '4px' }}>
-                    Rp {(dateRecap.qrisTotal + dateRecap.transferTotal).toLocaleString('id-ID')}
-                  </div>
-                </div>
-              </div>
-
-              {/* 2-Column: Menu Terlaris & Performa Kasir */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.8fr', gap: '14px' }}>
-                {/* Top Selling Products */}
-                <div
-                  style={{
-                    background: 'rgba(255, 255, 255, 0.03)',
-                    border: '1px solid rgba(255, 255, 255, 0.06)',
-                    borderRadius: '12px',
-                    padding: '16px',
-                  }}
-                >
-                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#fff', marginBottom: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span>🏆 Menu Terlaris</span>
-                    <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.4)', fontWeight: 400 }}>
-                      {dateRecap.topItems.length} jenis item
-                    </span>
-                  </div>
-
-                  {dateRecap.topItems.length === 0 ? (
-                    <div style={{ padding: '24px 0', textAlign: 'center', color: 'rgba(255,255,255,0.3)', fontSize: '12px' }}>
-                      Belum ada penjualan menu pada tanggal ini.
-                    </div>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                      {dateRecap.topItems.slice(0, 8).map((item, idx) => (
-                        <div
-                          key={item.name}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            padding: '8px 10px',
-                            borderRadius: '8px',
-                            background: 'rgba(255,255,255,0.02)',
-                            fontSize: '12px',
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <span
-                              style={{
-                                width: '20px',
-                                height: '20px',
-                                borderRadius: '50%',
-                                background: idx === 0 ? '#E0B88A' : idx === 1 ? '#C89696' : 'rgba(255,255,255,0.1)',
-                                color: idx <= 1 ? '#000' : '#fff',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                fontSize: '10px',
-                                fontWeight: 800,
-                              }}
-                            >
-                              {idx + 1}
-                            </span>
-                            <span style={{ fontWeight: 600, color: '#fff' }}>{item.name}</span>
-                          </div>
-
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                            <span style={{ color: 'rgba(255,255,255,0.6)', fontWeight: 500 }}>
-                              {item.qty} cup
-                            </span>
-                            <span style={{ color: '#E0B88A', fontWeight: 700 }}>
-                              Rp {item.revenue.toLocaleString('id-ID')}
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Cashier / Shift Breakdown */}
-                <div
-                  style={{
-                    background: 'rgba(255, 255, 255, 0.03)',
-                    border: '1px solid rgba(255, 255, 255, 0.06)',
-                    borderRadius: '12px',
-                    padding: '16px',
-                  }}
-                >
-                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#fff', marginBottom: '12px' }}>
-                    👥 Performa Kasir / Shift
-                  </div>
-
-                  {dateRecap.cashierRows.length === 0 ? (
-                    <div style={{ padding: '24px 0', textAlign: 'center', color: 'rgba(255,255,255,0.3)', fontSize: '12px' }}>
-                      Belum ada data kasir.
-                    </div>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                      {dateRecap.cashierRows.map((row) => (
-                        <div
-                          key={row.cashier}
-                          style={{
-                            padding: '10px 12px',
-                            borderRadius: '8px',
-                            background: 'rgba(255,255,255,0.02)',
-                            fontSize: '12px',
-                          }}
-                        >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span style={{ fontWeight: 700, color: '#fff' }}>{row.cashier}</span>
-                            <span style={{ color: '#E0B88A', fontWeight: 700 }}>
-                              Rp {row.total.toLocaleString('id-ID')}
-                            </span>
-                          </div>
-                          <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.4)', marginTop: '2px' }}>
-                            {row.count} transaksi diselesaikan
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Expense List for Selected Date */}
-              <div
-                style={{
-                  background: 'rgba(255, 255, 255, 0.03)',
-                  border: '1px solid rgba(255, 255, 255, 0.06)',
-                  borderRadius: '12px',
-                  padding: '16px',
-                }}
-              >
-                <div style={{ fontSize: '13px', fontWeight: 700, color: '#fff', marginBottom: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span>🛒 Rincian Pengeluaran ({selectedDateExpenses.length} transaksi)</span>
-                  <span style={{ fontSize: '12px', color: '#E0B88A', fontWeight: 700 }}>
-                    Total: -Rp {totalSelectedExpenses.toLocaleString('id-ID')}
-                  </span>
-                </div>
-
-                {selectedDateExpenses.length === 0 ? (
-                  <div style={{ padding: '16px', textAlign: 'center', color: 'rgba(255,255,255,0.3)', fontSize: '12px' }}>
-                    Tidak ada catatan pengeluaran pada tanggal ini.
-                  </div>
-                ) : (
-                  <div style={{ display: 'grid', gap: '6px' }}>
-                    {selectedDateExpenses.map((exp) => (
-                      <div
-                        key={exp.id}
-                        style={{
-                          padding: '8px 12px',
-                          borderRadius: '8px',
-                          background: 'rgba(255,255,255,0.02)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          fontSize: '12px',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <span style={{ fontWeight: 600, color: '#fff' }}>{exp.keterangan}</span>
-                          <span
-                            style={{
-                              fontSize: '10px',
-                              padding: '1px 6px',
-                              borderRadius: '4px',
-                              background: exp.metode_bayar === 'CASH' ? 'rgba(34, 197, 94, 0.15)' : 'rgba(56, 189, 248, 0.15)',
-                              color: exp.metode_bayar === 'CASH' ? '#4ade80' : '#38bdf8',
-                              fontWeight: 700,
-                            }}
-                          >
-                            {exp.metode_bayar === 'CASH' ? 'KAS LACI' : 'NON-TUNAI'}
-                          </span>
-                        </div>
-                        <span style={{ color: '#E0B88A', fontWeight: 700 }}>
-                          -Rp {exp.jumlah.toLocaleString('id-ID')}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Owner Profit Insight */}
-              {role === 'owner' && (
-                <div
-                  style={{
-                    background: 'rgba(34, 197, 94, 0.08)',
-                    border: '1px solid rgba(34, 197, 94, 0.2)',
-                    borderRadius: '12px',
-                    padding: '16px',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#4ade80' }}>
-                      Estimasi Gross Margin / Laba Kotor (Owner Insight)
-                    </div>
-                    <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.5)', marginTop: '2px' }}>
-                      Total HPP Bahan Terpakai: Rp {dateRecap.totalHpp.toLocaleString('id-ID')}
-                    </div>
-                  </div>
-                  <div style={{ fontSize: '22px', fontWeight: 800, color: '#4ade80' }}>
-                    Rp {dateRecap.grossProfit.toLocaleString('id-ID')}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
       </div>
 
       {/* ─── Modals ───────────────────────────────────────── */}
@@ -2891,98 +2022,6 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
             handleCompletePayment(completed)
           }}
         />
-      )}
-
-      {/* Closing Receipt Modal */}
-      {closingReceiptModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.85)',
-            backdropFilter: 'blur(8px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 9999,
-            padding: '20px',
-          }}
-        >
-          <div
-            style={{
-              background: '#161618',
-              borderRadius: '16px',
-              padding: '24px',
-              maxWidth: '380px',
-              width: '100%',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '16px',
-              maxHeight: '90vh',
-              overflowY: 'auto',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#fff' }}>
-                Struk Closing Kasir
-              </h3>
-              <button
-                onClick={() => setClosingReceiptModal(null)}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: 'rgba(255,255,255,0.5)',
-                  cursor: 'pointer',
-                  fontSize: '18px',
-                }}
-              >
-                ✕
-              </button>
-            </div>
-
-            <CafeClosingReceipt recap={closingReceiptModal} />
-
-            <div style={{ display: 'flex', gap: '10px' }}>
-              <button
-                onClick={() => setClosingReceiptModal(null)}
-                style={{
-                  flex: 1,
-                  padding: '10px',
-                  borderRadius: '8px',
-                  border: '1px solid rgba(255,255,255,0.2)',
-                  background: 'transparent',
-                  color: '#fff',
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                  fontSize: '12px',
-                }}
-              >
-                Tutup
-              </button>
-              <button
-                onClick={handlePrintClosingSlip}
-                style={{
-                  flex: 1.5,
-                  padding: '10px',
-                  borderRadius: '8px',
-                  border: 'none',
-                  background: '#622128',
-                  color: '#fff',
-                  cursor: 'pointer',
-                  fontWeight: 700,
-                  fontSize: '12px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '6px',
-                  boxShadow: '0 4px 12px rgba(98, 33, 40, 0.4)',
-                }}
-              >
-                <Printer size={15} /> Cetak Struk Closing
-              </button>
-            </div>
-          </div>
-        </div>
       )}
 
       {/* Reprint Receipt Modal */}
@@ -3002,7 +2041,7 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
         >
           <div
             style={{
-              background: '#161618',
+              background: 'var(--hause-surface-elevated)',
               borderRadius: '16px',
               padding: '24px',
               maxWidth: '380px',
@@ -3019,7 +2058,7 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
                 style={{
                   background: 'transparent',
                   border: 'none',
-                  color: 'rgba(255,255,255,0.5)',
+                  color: 'var(--hause-ink-muted)',
                   cursor: 'pointer',
                 }}
               >
@@ -3027,18 +2066,66 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
               </button>
             </div>
 
-            <CafeReceipt order={reprintOrder} />
+            <CafeReceipt order={reprintOrder} mode={reprintMode} />
 
-            <div style={{ display: 'flex', gap: '10px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <button
+                  onClick={async () => {
+                    setReprintMode('customer')
+                    await bluetoothPrinter.printReceipt(reprintOrder)
+                    showToast('Perintah cetak struk dikirim!')
+                  }}
+                  style={{
+                    padding: '10px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: '#622128',
+                    color: '#fff',
+                    cursor: 'pointer',
+                    fontWeight: 700,
+                    fontSize: '12px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <Printer size={14} /> Print Struk
+                </button>
+                <button
+                  onClick={async () => {
+                    setReprintMode('checker')
+                    await bluetoothPrinter.printChecker(reprintOrder)
+                    showToast('Perintah cetak checker dikirim!')
+                  }}
+                  style={{
+                    padding: '10px',
+                    borderRadius: '8px',
+                    border: '1px solid var(--hause-maroon)',
+                    background: 'var(--hause-maroon-soft)',
+                    color: 'var(--hause-price)',
+                    cursor: 'pointer',
+                    fontWeight: 700,
+                    fontSize: '12px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <Printer size={14} /> Print Checker
+                </button>
+              </div>
               <button
                 onClick={() => setReprintOrder(null)}
                 style={{
-                  flex: 1,
-                  padding: '10px',
+                  width: '100%',
+                  padding: '9px',
                   borderRadius: '8px',
-                  border: '1px solid rgba(255,255,255,0.2)',
+                  border: '1px solid var(--hause-border-strong)',
                   background: 'transparent',
-                  color: '#fff',
+                  color: 'var(--hause-ink)',
                   cursor: 'pointer',
                   fontWeight: 600,
                   fontSize: '12px',
@@ -3046,34 +2133,317 @@ export const CafePosView: React.FC<CafePosViewProps> = ({
               >
                 Tutup
               </button>
-              <button
-                onClick={async () => {
-                  await bluetoothPrinter.printReceipt(reprintOrder)
-                  showToast('Perintah cetak struk dikirim!')
-                  setReprintOrder(null)
-                }}
-                style={{
-                  flex: 1.5,
-                  padding: '10px',
-                  borderRadius: '8px',
-                  border: 'none',
-                  background: '#622128',
-                  color: '#fff',
-                  cursor: 'pointer',
-                  fontWeight: 700,
-                  fontSize: '12px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '6px',
-                }}
-              >
-                <Printer size={15} /> Cetak Struk
-              </button>
             </div>
           </div>
         </div>
       )}
+
+      {/* Owner-Only Void Confirmation Modal (PIN + Reason Required) */}
+      {voidTarget && role === 'owner' && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.75)',
+            backdropFilter: 'blur(6px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 9999,
+            padding: '16px',
+          }}
+        >
+          <form
+            onSubmit={handleConfirmVoid}
+            style={{
+              background: 'var(--hause-surface-elevated)',
+              border: '1px solid var(--hause-border-strong)',
+              borderRadius: '16px',
+              padding: '20px',
+              maxWidth: '380px',
+              width: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '14px',
+              boxShadow: '0 20px 44px rgba(0,0,0,0.45)',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Lock size={16} color="#ef4444" />
+                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: 'var(--hause-ink)' }}>
+                  Void Transaksi #{voidTarget.orderNumber}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVoidTarget(null)}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: 'var(--hause-ink-muted)',
+                  cursor: 'pointer',
+                  fontSize: '16px',
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div style={{ fontSize: '12px', color: 'var(--hause-ink-muted)', lineHeight: 1.45 }}>
+              {voidTarget.type === 'PAID'
+                ? 'Khusus Owner. Transaksi akan dikeluarkan dari omset dan stok bahan otomatis dikembalikan.'
+                : 'Khusus Owner. Open bill akan dibatalkan dan dicatat di log.'}
+            </div>
+
+            <div>
+              <div style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--hause-ink)', marginBottom: '6px' }}>
+                Alasan Void
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '8px' }}>
+                {['Salah input menu', 'Salah metode bayar', 'Customer batal', 'Duplikat order'].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setVoidReason(preset)}
+                    style={{
+                      padding: '5px 9px',
+                      borderRadius: '999px',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      border:
+                        voidReason === preset
+                          ? '1px solid #ef4444'
+                          : '1px solid var(--hause-border-strong)',
+                      background:
+                        voidReason === preset
+                          ? 'rgba(239, 68, 68, 0.14)'
+                          : 'var(--hause-surface)',
+                      color: voidReason === preset ? '#ef4444' : 'var(--hause-ink-muted)',
+                    }}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                placeholder="Atau tulis alasan lain..."
+                value={voidReason}
+                onChange={(e) => setVoidReason(e.target.value)}
+                className="hause-input"
+                style={{ width: '100%', boxSizing: 'border-box' }}
+              />
+            </div>
+
+            <div>
+              <div style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--hause-ink)', marginBottom: '6px' }}>
+                Konfirmasi PIN Owner
+              </div>
+              <input
+                type="password"
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="Masukkan PIN Owner..."
+                value={voidPin}
+                onChange={(e) => {
+                  setVoidPin(e.target.value)
+                  if (voidError) setVoidError('')
+                }}
+                className="hause-input"
+                style={{ width: '100%', boxSizing: 'border-box', letterSpacing: '3px', fontWeight: 700 }}
+              />
+            </div>
+
+            {voidError && (
+              <div
+                style={{
+                  fontSize: '11.5px',
+                  fontWeight: 600,
+                  color: '#ef4444',
+                  background: 'rgba(239, 68, 68, 0.1)',
+                  border: '1px solid rgba(239, 68, 68, 0.25)',
+                  borderRadius: '8px',
+                  padding: '8px 10px',
+                }}
+              >
+                {voidError}
+              </div>
+            )}
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr', gap: '8px', marginTop: '2px' }}>
+              <button
+                type="button"
+                onClick={() => setVoidTarget(null)}
+                disabled={voidProcessing}
+                style={{
+                  padding: '10px',
+                  borderRadius: '10px',
+                  border: '1px solid var(--hause-border-strong)',
+                  background: 'transparent',
+                  color: 'var(--hause-ink)',
+                  fontWeight: 600,
+                  fontSize: '12.5px',
+                  cursor: 'pointer',
+                }}
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={voidProcessing}
+                style={{
+                  padding: '10px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  background: '#dc2626',
+                  color: '#fff',
+                  fontWeight: 700,
+                  fontSize: '12.5px',
+                  cursor: voidProcessing ? 'wait' : 'pointer',
+                }}
+              >
+                {voidProcessing ? 'Memverifikasi...' : 'Konfirmasi Void'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+      {/* Crew Void Request Modal (Pending Owner Approval) */}
+      {voidRequestTarget && role !== 'owner' && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.72)',
+            backdropFilter: 'blur(6px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 9999,
+            padding: '16px',
+          }}
+        >
+          <form
+            onSubmit={handleSubmitVoidRequest}
+            style={{
+              background: 'var(--hause-surface-elevated)',
+              border: '1px solid var(--hause-border-strong)',
+              borderRadius: '16px',
+              padding: '20px',
+              maxWidth: '380px',
+              width: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '14px',
+              boxShadow: '0 20px 44px rgba(0,0,0,0.45)',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: 'var(--hause-ink)' }}>
+                Ajukan Void #{voidRequestTarget.order_number}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setVoidRequestTarget(null)}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: 'var(--hause-ink-muted)',
+                  cursor: 'pointer',
+                  fontSize: '16px',
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div style={{ fontSize: '12px', color: 'var(--hause-ink-muted)', lineHeight: 1.45 }}>
+              Transaksi akan ditandai <strong>Menunggu Void</strong>. Kamu bisa langsung input ulang transaksi yang benar tanpa menunggu Owner membalas.
+            </div>
+
+            <div>
+              <div style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--hause-ink)', marginBottom: '6px' }}>
+                Alasan Salah Input
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '8px' }}>
+                {['Salah input menu', 'Salah metode bayar', 'Customer batal', 'Duplikat order'].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setVoidRequestReason(preset)}
+                    style={{
+                      padding: '5px 9px',
+                      borderRadius: '999px',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      border:
+                        voidRequestReason === preset
+                          ? '1px solid #d97706'
+                          : '1px solid var(--hause-border-strong)',
+                      background:
+                        voidRequestReason === preset
+                          ? 'rgba(217, 119, 6, 0.14)'
+                          : 'var(--hause-surface)',
+                      color: voidRequestReason === preset ? '#d97706' : 'var(--hause-ink-muted)',
+                    }}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                placeholder="Atau tulis keterangan singkat..."
+                value={voidRequestReason}
+                onChange={(e) => setVoidRequestReason(e.target.value)}
+                className="hause-input"
+                style={{ width: '100%', boxSizing: 'border-box' }}
+              />
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr', gap: '8px' }}>
+              <button
+                type="button"
+                onClick={() => setVoidRequestTarget(null)}
+                disabled={voidRequestSubmitting}
+                style={{
+                  padding: '10px',
+                  borderRadius: '10px',
+                  border: '1px solid var(--hause-border-strong)',
+                  background: 'transparent',
+                  color: 'var(--hause-ink)',
+                  fontWeight: 600,
+                  fontSize: '12.5px',
+                  cursor: 'pointer',
+                }}
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={voidRequestSubmitting || !voidRequestReason.trim()}
+                style={{
+                  padding: '10px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  background: '#d97706',
+                  color: '#fff',
+                  fontWeight: 700,
+                  fontSize: '12.5px',
+                  cursor: voidRequestSubmitting || !voidRequestReason.trim() ? 'not-allowed' : 'pointer',
+                  opacity: !voidRequestReason.trim() ? 0.5 : 1,
+                }}
+              >
+                {voidRequestSubmitting ? 'Mengirim...' : 'Kirim ke Owner'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       <NativePrinterPickerModal btState={btState} onToast={showToast} />
     </div>
   )

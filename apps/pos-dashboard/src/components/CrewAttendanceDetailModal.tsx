@@ -103,7 +103,7 @@ export default function CrewAttendanceDetailModal({
         : allTimeAtt
 
     // Stats calculations
-    const totalShifts = displayedRecords.length
+    const totalShifts = displayedRecords.filter(a => !(a.shift_type || '').trim().toLowerCase().startsWith('fee ')).length
     const totalBase = displayedRecords.reduce((s, a) => s + (a.base_rate || 0), 0)
     const totalPenalty = displayedRecords.reduce((s, a) => s + (a.penalty_amount || 0), 0)
     const totalBonus = displayedRecords.reduce((s, a) => s + (a.bonus_amount || 0), 0)

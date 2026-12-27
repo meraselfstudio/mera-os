@@ -27,6 +27,7 @@
         "react-qr-code": "^2.0.18",
         "react-router-dom": "^6.28.0",
         "tailwind-merge": "^2.5.4",
+        "tesseract.js": "^7.0.0",
         "zustand": "^4.5.5"
     },
     "devDependencies": {
