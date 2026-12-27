@@ -133,8 +133,8 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
         window.setTimeout(() => setToast(prev => (prev?.text === text ? null : prev)), 3200)
     }, [])
 
-    const loadAll = useCallback(async () => {
-        setLoading(true)
+    const loadAll = useCallback(async (silent = false) => {
+        if (!silent) setLoading(true)
         try {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const [{ data: mData }, { data: cData }] = await Promise.all([
@@ -163,13 +163,13 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
         let mounted = true
         let lastLoadAt = Date.now()
 
-        void loadAllRef.current()
+        void loadAllRef.current(false)
 
-        // Visibility-aware polling instead of postgres_changes Realtime
+        // Silent visibility-aware polling instead of postgres_changes Realtime (no loading flicker)
         const onVisibilityChange = () => {
             if (document.visibilityState === 'visible' && mounted && Date.now() - lastLoadAt > 20_000) {
                 lastLoadAt = Date.now()
-                void loadAllRef.current()
+                void loadAllRef.current(true)
             }
         }
         document.addEventListener('visibilitychange', onVisibilityChange)
@@ -177,7 +177,7 @@ export default function MembersBoard({ staffName, defaultCrewLocation }: Members
         const pollId = window.setInterval(() => {
             if (document.visibilityState === 'visible' && mounted) {
                 lastLoadAt = Date.now()
-                void loadAllRef.current()
+                void loadAllRef.current(true)
             }
         }, 60_000)
 

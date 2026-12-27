@@ -2,14 +2,12 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { createPOSClient } from '@mera/supabase'
 import type { Attendance, Crew } from '@mera/supabase'
 import {
-  Calendar,
   Check,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   Copy,
-  RefreshCw,
-  ShieldCheck,
-  Sparkles,
+  RotateCcw,
   X,
 } from 'lucide-react'
 import {
@@ -21,6 +19,7 @@ import {
   generateWeeklyScheduleFromHistory,
   getAvailableShiftsForCrewDay,
   getCrewTeam,
+  getDresscodeForDow,
   getMondayOfWeekISO,
   getShiftMeta,
   getTodayWibISO,
@@ -33,47 +32,29 @@ import {
   type ShiftKey,
   type WeeklySchedule,
 } from './weeklyScheduleEngine'
-
 import PiketChecklistModal, { getPiketProgress } from './PiketChecklistModal'
 
 const supabase = createPOSClient()
-const HISTORY_LOOKBACK_DAYS = 56 // 8 weeks of historical attendance
+const HISTORY_LOOKBACK_DAYS = 56
 
 interface WeeklySchedulePanelProps {
   crews: Crew[]
-  /** Optional pre-loaded history to avoid duplicate queries */
   externalHistory?: Attendance[]
   onScheduleReady?: (todayScheduleByCrew: Map<string, ScheduleEntry>) => void
 }
 
-function shiftBadgeStyle(shiftKey: string): { bg: string; color: string; border: string } {
+function getCleanShiftLabel(shiftKey: string): string {
   const k = shiftKey.toLowerCase()
-  if (k.includes('full time')) {
-    return {
-      bg: 'rgba(122, 35, 45, 0.16)',
-      color: 'var(--mera-accent-bright)',
-      border: 'rgba(122, 35, 45, 0.34)',
-    }
-  }
-  if (k.includes('shift 1')) {
-    return {
-      bg: 'rgba(16, 185, 129, 0.13)',
-      color: 'var(--mera-success)',
-      border: 'rgba(16, 185, 129, 0.32)',
-    }
-  }
-  if (k.includes('shift 2')) {
-    return {
-      bg: 'rgba(245, 158, 11, 0.14)',
-      color: 'var(--mera-warning)',
-      border: 'rgba(245, 158, 11, 0.32)',
-    }
-  }
-  return {
-    bg: 'var(--mera-surface-raised)',
-    color: 'var(--mera-text-primary)',
-    border: 'var(--mera-border)',
-  }
+  if (k.includes('full time')) return 'Full Time'
+  if (k.includes('shift 1')) return 'Shift 1'
+  if (k.includes('shift 2')) return 'Shift 2'
+  return shiftKey
+}
+
+function getCompactHours(shiftKey: string): string {
+  const m = getShiftMeta(shiftKey)
+  if (!m) return ''
+  return m.hours.replace(':00', '').replace(/\.00/g, '')
 }
 
 export default function WeeklySchedulePanel({
@@ -86,12 +67,12 @@ export default function WeeklySchedulePanel({
   const nextWeekMonday = useMemo(() => addDaysISO(currentWeekMonday, 7), [currentWeekMonday])
 
   const [weekStartISO, setWeekStartISO] = useState<string>(currentWeekMonday)
+  const [focusCrewId, setFocusCrewId] = useState<string>('all')
   const [history, setHistory] = useState<Attendance[]>(externalHistory ?? [])
   const [loadingHistory, setLoadingHistory] = useState<boolean>(!externalHistory)
   const [schedule, setSchedule] = useState<WeeklySchedule | null>(null)
   const [copied, setCopied] = useState(false)
 
-  // Modal states for editing a shift cell or piket PIC / checklist
   const [editingCell, setEditingCell] = useState<{
     crew: Crew
     day: DaySchedule
@@ -127,7 +108,6 @@ export default function WeeklySchedulePanel({
     void loadHistory()
   }, [externalHistory, loadHistory])
 
-  // Sort ALL active crews together: Studio PRO -> Studio Magang -> Méra Hause
   const allOrderedCrews = useMemo(() => {
     const order = { studio_pro: 0, studio_intern: 1, cafe: 2 }
     return [...crews].sort((a, b) => {
@@ -136,9 +116,16 @@ export default function WeeklySchedulePanel({
     })
   }, [crews])
 
+  const studioCrews = useMemo(
+    () => allOrderedCrews.filter((c) => !isCafeCrewMember(c)),
+    [allOrderedCrews]
+  )
+  const hauseCrews = useMemo(
+    () => allOrderedCrews.filter((c) => isCafeCrewMember(c)),
+    [allOrderedCrews]
+  )
   const crewMap = useMemo(() => new Map(allOrderedCrews.map((c) => [c.id, c])), [allOrderedCrews])
 
-  // Build or load unified schedule for selected week
   useEffect(() => {
     if (loadingHistory || allOrderedCrews.length === 0) return
     const saved = loadSavedSchedule(weekStartISO)
@@ -155,7 +142,6 @@ export default function WeeklySchedulePanel({
     setSchedule(generated)
   }, [loadingHistory, allOrderedCrews, history, weekStartISO])
 
-  // Notify parent of today's scheduled shifts
   useEffect(() => {
     if (!onScheduleReady || !schedule || weekStartISO !== currentWeekMonday) return
     const todayDay = schedule.days.find((d) => d.dateISO === todayISO)
@@ -164,7 +150,6 @@ export default function WeeklySchedulePanel({
     onScheduleReady(map)
   }, [onScheduleReady, schedule, weekStartISO, currentWeekMonday, todayISO])
 
-  // Map actual attendance in the displayed week
   const actualByCrewDate = useMemo(() => {
     const map = new Map<string, { status: string; shift_type: string }>()
     const weekEndISO = addDaysISO(weekStartISO, 6)
@@ -194,15 +179,33 @@ export default function WeeklySchedulePanel({
     const nextDays = schedule.days.map((d) => {
       if (d.dateISO !== dateISO) return d
       const filtered = d.entries.filter((e) => e.crewId !== crew.id)
-      if (!newShiftKey) return { ...d, entries: filtered }
-      const newEntry: ScheduleEntry = {
-        crewId: crew.id,
-        shiftKey: newShiftKey,
-        team: getCrewTeam(crew),
-        confidence: 1,
-        basisText: 'Diatur manual',
+      const nextEntries = !newShiftKey
+        ? filtered
+        : [
+            ...filtered,
+            {
+              crewId: crew.id,
+              shiftKey: newShiftKey,
+              team: getCrewTeam(crew),
+              confidence: 1,
+              basisText: 'Diatur manual',
+            } as ScheduleEntry,
+          ]
+
+      const isHauseDay = d.dow === 0 || d.dow === 6
+      const isEligiblePicEntry = (e: ScheduleEntry) => {
+        if (isHauseDay) return e.team === 'cafe' && (e.shiftKey === 'Cafe Shift 1' || e.shiftKey === 'Méra Hause Full Time')
+        if (d.dow === 5) return e.team !== 'cafe' && (e.shiftKey === 'Weekend Shift 1' || e.shiftKey === 'Weekend Full Time')
+        return e.team !== 'cafe' && e.shiftKey === 'Weekday Full Time'
       }
-      return { ...d, entries: [...filtered, newEntry] }
+      const currentPicStillValid = nextEntries.some((e) => e.crewId === d.piketCrewId && isEligiblePicEntry(e))
+      let nextPiketCrewId = d.piketCrewId
+      if (!currentPicStillValid) {
+        const replacement = nextEntries.find(isEligiblePicEntry)
+        if (replacement) nextPiketCrewId = replacement.crewId
+      }
+
+      return { ...d, entries: nextEntries, piketCrewId: nextPiketCrewId }
     })
     const updated: WeeklySchedule = {
       ...schedule,
@@ -235,7 +238,7 @@ export default function WeeklySchedulePanel({
     try {
       await navigator.clipboard.writeText(text)
       setCopied(true)
-      window.setTimeout(() => setCopied(false), 2200)
+      window.setTimeout(() => setCopied(false), 2000)
     } catch {
       window.prompt('Salin jadwal untuk WhatsApp:', text)
     }
@@ -248,83 +251,323 @@ export default function WeeklySchedulePanel({
           padding: 32,
           textAlign: 'center',
           color: 'var(--mera-text-tertiary)',
-          background: 'var(--mera-surface)',
-          borderRadius: 16,
-          border: '1px solid var(--mera-border)',
+          fontSize: 13,
         }}
       >
-        <Sparkles size={20} style={{ margin: '0 auto 8px', opacity: 0.6 }} />
-        <p style={{ fontSize: 13 }}>Menyusun jadwal mingguan &amp; piket dari riwayat absensi…</p>
+        Memuat jadwal…
       </div>
     )
   }
 
+  const focusDay = schedule.days.find((d) => d.dateISO === todayISO) ?? schedule.days[0]
+  const focusPic = focusDay.piketCrewId ? crewMap.get(focusDay.piketCrewId) : null
+  void checklistVersion
+  const focusProg = getPiketProgress(focusDay.dateISO)
+  const isFilteringPerson = focusCrewId !== 'all'
+
+  const renderDesktopRow = (crew: Crew) => {
+    const isIntern = (crew as any).status_gaji === 'INTERN'
+    const isFocused = focusCrewId === crew.id
+    const isDimmed = isFilteringPerson && !isFocused
+
+    return (
+      <tr
+        key={crew.id}
+        style={{
+          borderBottom: '1px solid var(--mera-border)',
+          opacity: isDimmed ? 0.28 : 1,
+          background: isFocused ? 'var(--mera-surface-raised)' : 'transparent',
+          transition: 'opacity 0.16s ease, background 0.16s ease',
+        }}
+      >
+        {/* Clean Name Cell */}
+        <td style={{ padding: '12px 14px', verticalAlign: 'middle' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span
+              style={{
+                fontSize: 13.5,
+                fontWeight: isFocused ? 800 : 600,
+                color: 'var(--mera-text-primary)',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {crew.nama}
+            </span>
+            {isIntern && (
+              <span
+                style={{
+                  fontSize: 10,
+                  fontWeight: 500,
+                  color: 'var(--mera-text-tertiary)',
+                }}
+              >
+                Magang
+              </span>
+            )}
+          </div>
+        </td>
+
+        {/* 7 Monochrome Day Cells */}
+        {schedule.days.map((day) => {
+          const entry = day.entries.find((e) => e.crewId === crew.id) ?? null
+          const actual = actualByCrewDate.get(`${crew.id}::${day.dateISO}`) ?? null
+          const isToday = day.dateISO === todayISO
+
+          return (
+            <td
+              key={day.dateISO}
+              style={{
+                padding: 0,
+                borderLeft: '1px solid var(--mera-border)',
+                background: isToday ? 'rgba(122, 35, 45, 0.035)' : 'transparent',
+                verticalAlign: 'middle',
+              }}
+            >
+              <button
+                type="button"
+                className="mera-sched-cell"
+                onClick={() => setEditingCell({ crew, day, currentEntry: entry })}
+                style={{
+                  width: '100%',
+                  minHeight: 54,
+                  padding: '8px 4px',
+                  border: 'none',
+                  background: 'transparent',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 2,
+                }}
+              >
+                {entry ? (
+                  <>
+                    <span
+                      style={{
+                        fontSize: 12,
+                        fontWeight: 700,
+                        color: 'var(--mera-text-primary)',
+                        letterSpacing: '-0.01em',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                      }}
+                    >
+                      {getCleanShiftLabel(entry.shiftKey)}
+                      {actual && (
+                        <span
+                          title={actual.status === 'ACTIVE' ? 'Sedang bertugas' : 'Sudah hadir'}
+                          style={{
+                            width: 5,
+                            height: 5,
+                            borderRadius: '50%',
+                            background: 'var(--mera-success)',
+                          }}
+                        />
+                      )}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 10.5,
+                        fontWeight: 400,
+                        color: 'var(--mera-text-tertiary)',
+                        fontVariantNumeric: 'tabular-nums',
+                      }}
+                    >
+                      {getCompactHours(entry.shiftKey)}
+                    </span>
+                  </>
+                ) : (
+                  <span style={{ fontSize: 13, color: 'var(--mera-text-tertiary)', opacity: 0.45 }}>
+                    —
+                  </span>
+                )}
+              </button>
+            </td>
+          )
+        })}
+      </tr>
+    )
+  }
+
+  const isFocusPiketDone = focusProg.done === focusProg.total && focusProg.total > 0
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {/* ── Section Header + Week Switcher + Actions ──────────── */}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 8 }}>
+      {/* ── Highlighted Piket Hari Ini (Di Atas Section Jadwal Mingguan) ── */}
+      <button
+        type="button"
+        onClick={() => setEditingPiketDay(focusDay)}
+        style={{
+          width: '100%',
+          textAlign: 'left',
+          padding: '13px 16px',
+          borderRadius: 14,
+          cursor: 'pointer',
+          background: isFocusPiketDone
+            ? 'rgba(16, 185, 129, 0.08)'
+            : 'var(--mera-accent-light)',
+          border: isFocusPiketDone
+            ? '1px solid rgba(16, 185, 129, 0.36)'
+            : '1px solid rgba(122, 35, 45, 0.34)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          flexWrap: 'wrap',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0 }}>
+          <div
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 10,
+              background: isFocusPiketDone ? 'rgba(16, 185, 129, 0.16)' : 'var(--mera-accent)',
+              color: isFocusPiketDone ? '#10B981' : '#FFF',
+              display: 'grid',
+              placeItems: 'center',
+              flexShrink: 0,
+            }}
+          >
+            <ClipboardCheck size={18} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div
+              style={{
+                fontSize: 10.5,
+                fontWeight: 700,
+                textTransform: 'uppercase',
+                letterSpacing: '0.06em',
+                color: isFocusPiketDone ? '#10B981' : 'var(--mera-accent-bright)',
+              }}
+            >
+              Piket {focusDay.dateISO === todayISO ? 'Hari Ini' : focusDay.dayName} · {formatShortDateID(focusDay.dateISO)}
+            </div>
+            <div
+              style={{
+                fontSize: 15,
+                fontWeight: 800,
+                color: 'var(--mera-text-primary)',
+                marginTop: 1,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+              }}
+            >
+              <span>{focusPic ? focusPic.nama : '—'}</span>
+              <span style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--mera-text-secondary)' }}>
+                · {focusProg.done}/{focusProg.total} checklist
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <span
+          style={{
+            padding: '7px 12px',
+            borderRadius: 9,
+            fontSize: 12,
+            fontWeight: 700,
+            background: isFocusPiketDone ? '#10B981' : 'var(--mera-accent)',
+            color: '#FFF',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {isFocusPiketDone ? '✓ Selesai' : 'Checklist & Foto →'}
+        </span>
+      </button>
+
+      {/* ── Section Jadwal Mingguan (Notion / Apple Monochrome) ── */}
       <div
         style={{
+          background: 'var(--mera-surface)',
+          border: '1px solid var(--mera-border)',
+          borderRadius: 16,
+          overflow: 'hidden',
+        }}
+      >
+      {/* ── Top Bar: Clean Notion/Apple Header ──────────────── */}
+      <div
+        style={{
+          padding: '14px 16px',
+          borderBottom: '1px solid var(--mera-border)',
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 10,
-          background: 'var(--mera-surface)',
-          border: '1px solid var(--mera-border)',
-          borderRadius: 14,
-          padding: '12px 14px',
         }}
       >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Calendar size={15} color="var(--mera-accent-bright)" />
-            <h3 style={{ fontSize: 14.5, fontWeight: 800, color: 'var(--mera-text-primary)', margin: 0 }}>
-              Jadwal Shift &amp; Piket Mingguan (Studio + Méra Hause)
-            </h3>
-            {schedule.isEdited && (
-              <span
-                style={{
-                  fontSize: 10,
-                  fontWeight: 700,
-                  padding: '2px 7px',
-                  borderRadius: 999,
-                  background: 'rgba(245, 158, 11, 0.16)',
-                  color: 'var(--mera-warning)',
-                }}
-              >
-                Diedit manual
-              </span>
-            )}
-          </div>
-          <p style={{ fontSize: 11.5, color: 'var(--mera-text-secondary)', margin: 0 }}>
-            Otomatis dari {schedule.historyRecordsUsed} data absensi · Weekday Studio 1 crew PRO (maks 3 org dgn magang) · 1 hari libur/org · Piket 1 PIC/hari (klik nama PIC untuk checklist &amp; foto).
-          </p>
+        {/* Left: Week Title + Range */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <h3
+            style={{
+              margin: 0,
+              fontSize: 15,
+              fontWeight: 700,
+              letterSpacing: '-0.02em',
+              color: 'var(--mera-text-primary)',
+            }}
+          >
+            Jadwal Mingguan
+          </h3>
+          <span style={{ fontSize: 12.5, color: 'var(--mera-text-tertiary)', fontWeight: 500 }}>
+            {formatWeekRangeID(weekStartISO)}
+          </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          {/* Week Navigator */}
+        {/* Right: Minimal Controls */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          {/* Quick Highlight Self Dropdown */}
+          <select
+            value={focusCrewId}
+            onChange={(e) => setFocusCrewId(e.target.value)}
+            aria-label="Sorot jadwal kru"
+            style={{
+              height: 32,
+              padding: '0 10px',
+              borderRadius: 8,
+              border: '1px solid var(--mera-border)',
+              background: 'var(--mera-surface-raised)',
+              color: 'var(--mera-text-primary)',
+              fontSize: 12,
+              fontWeight: 600,
+              cursor: 'pointer',
+              outline: 'none',
+            }}
+          >
+            <option value="all">Semua Kru</option>
+            {allOrderedCrews.map((c) => (
+              <option key={c.id} value={c.id}>
+                Jadwal {c.nama}
+              </option>
+            ))}
+          </select>
+
+          {/* Week Switcher */}
           <div
             style={{
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 3,
-              background: 'var(--mera-surface-raised)',
+              height: 32,
+              borderRadius: 8,
               border: '1px solid var(--mera-border)',
-              borderRadius: 10,
-              padding: 3,
+              background: 'var(--mera-surface-raised)',
+              overflow: 'hidden',
             }}
           >
             <button
               type="button"
               onClick={() => setWeekStartISO((w) => addDaysISO(w, -7))}
-              title="Minggu sebelumnya"
+              title="Minggu lalu"
               style={{
-                width: 26,
-                height: 26,
-                borderRadius: 7,
+                width: 28,
+                height: '100%',
                 border: 'none',
                 background: 'transparent',
-                color: 'var(--mera-text-primary)',
+                color: 'var(--mera-text-secondary)',
                 display: 'grid',
                 placeItems: 'center',
                 cursor: 'pointer',
@@ -332,28 +575,37 @@ export default function WeeklySchedulePanel({
             >
               <ChevronLeft size={14} />
             </button>
-            <span
+            <button
+              type="button"
+              onClick={() =>
+                setWeekStartISO(weekStartISO === currentWeekMonday ? nextWeekMonday : currentWeekMonday)
+              }
               style={{
-                fontSize: 12,
-                fontWeight: 700,
+                height: '100%',
+                padding: '0 8px',
+                border: 'none',
+                borderLeft: '1px solid var(--mera-border)',
+                borderRight: '1px solid var(--mera-border)',
+                background: 'transparent',
                 color: 'var(--mera-text-primary)',
-                padding: '0 7px',
+                fontSize: 11.5,
+                fontWeight: 600,
+                cursor: 'pointer',
                 whiteSpace: 'nowrap',
               }}
             >
-              {formatWeekRangeID(weekStartISO)}
-            </span>
+              {weekStartISO === currentWeekMonday ? 'Minggu Depan' : 'Minggu Ini'}
+            </button>
             <button
               type="button"
               onClick={() => setWeekStartISO((w) => addDaysISO(w, 7))}
-              title="Minggu berikutnya"
+              title="Minggu depan"
               style={{
-                width: 26,
-                height: 26,
-                borderRadius: 7,
+                width: 28,
+                height: '100%',
                 border: 'none',
                 background: 'transparent',
-                color: 'var(--mera-text-primary)',
+                color: 'var(--mera-text-secondary)',
                 display: 'grid',
                 placeItems: 'center',
                 cursor: 'pointer',
@@ -365,463 +617,396 @@ export default function WeeklySchedulePanel({
 
           <button
             type="button"
-            onClick={() =>
-              setWeekStartISO(weekStartISO === currentWeekMonday ? nextWeekMonday : currentWeekMonday)
-            }
-            style={{
-              padding: '6px 10px',
-              fontSize: 11.5,
-              fontWeight: 600,
-              borderRadius: 9,
-              cursor: 'pointer',
-              border: '1px solid var(--mera-border-strong)',
-              background: 'var(--mera-surface-raised)',
-              color: 'var(--mera-text-primary)',
-            }}
-          >
-            {weekStartISO === currentWeekMonday ? 'Minggu Depan →' : '← Minggu Ini'}
-          </button>
-
-          <button
-            type="button"
             onClick={handleRegenerate}
-            title="Hitung ulang jadwal berdasarkan riwayat absensi terbaru"
+            title="Susun ulang dari data absensi"
             style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-              padding: '6px 10px',
-              fontSize: 11.5,
-              fontWeight: 600,
-              borderRadius: 9,
-              border: '1px solid var(--mera-border-strong)',
+              width: 32,
+              height: 32,
+              borderRadius: 8,
+              border: '1px solid var(--mera-border)',
               background: 'var(--mera-surface-raised)',
-              color: 'var(--mera-text-primary)',
+              color: 'var(--mera-text-secondary)',
+              display: 'grid',
+              placeItems: 'center',
               cursor: 'pointer',
             }}
           >
-            <RefreshCw size={12} />
-            Generate Ulang
+            <RotateCcw size={13.5} />
           </button>
 
           <button
             type="button"
             onClick={handleCopyWA}
             style={{
+              height: 32,
+              padding: '0 11px',
+              borderRadius: 8,
+              border: 'none',
+              background: copied ? 'var(--mera-success)' : 'var(--mera-accent)',
+              color: '#FFF',
+              fontSize: 12,
+              fontWeight: 600,
               display: 'inline-flex',
               alignItems: 'center',
               gap: 5,
-              padding: '6px 11px',
-              fontSize: 11.5,
-              fontWeight: 700,
-              borderRadius: 9,
-              border: 'none',
-              background: copied ? '#059669' : 'var(--mera-accent)',
-              color: '#FFF',
               cursor: 'pointer',
             }}
           >
-            {copied ? <Check size={12.5} /> : <Copy size={12.5} />}
-            {copied ? 'Tersalin!' : 'Salin WA'}
+            {copied ? <Check size={13} /> : <Copy size={13} />}
+            {copied ? 'Tersalin' : 'Salin WA'}
           </button>
         </div>
       </div>
 
-      {/* ── Unified Schedule & Piket Matrix (Studio + Hause) ──── */}
-      <div
-        style={{
-          background: 'var(--mera-surface)',
-          border: '1px solid var(--mera-border)',
-          borderRadius: 16,
-          overflow: 'hidden',
-        }}
-      >
-        <div style={{ overflowX: 'auto' }}>
-          <table
-            style={{
-              width: '100%',
-              minWidth: 760,
-              borderCollapse: 'collapse',
-              tableLayout: 'fixed',
-            }}
-          >
-            <thead>
-              <tr style={{ borderBottom: '1px solid var(--mera-border)' }}>
-                <th
-                  style={{
-                    width: 165,
-                    textAlign: 'left',
-                    padding: '10px 12px',
-                    fontSize: 11,
-                    fontWeight: 700,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.05em',
-                    color: 'var(--mera-text-tertiary)',
-                  }}
-                >
-                  Kru (Studio &amp; Hause)
-                </th>
-                {schedule.days.map((day) => {
-                  const isToday = day.dateISO === todayISO
-                  const isWeekend = day.dow === 0 || day.dow === 5 || day.dow === 6
-                  return (
-                    <th
-                      key={day.dateISO}
-                      style={{
-                        padding: '9px 6px',
-                        textAlign: 'center',
-                        background: isToday
-                          ? 'var(--mera-accent-light)'
-                          : isWeekend
-                          ? 'rgba(245, 158, 11, 0.04)'
-                          : 'transparent',
-                        borderLeft: '1px solid var(--mera-border)',
-                      }}
-                    >
-                      <div
-                        style={{
-                          fontSize: 11.5,
-                          fontWeight: 800,
-                          color: isToday ? 'var(--mera-accent-bright)' : 'var(--mera-text-primary)',
-                        }}
-                      >
-                        {day.shortDayName}
-                        {isToday && (
-                          <span
-                            style={{
-                              marginLeft: 4,
-                              fontSize: 9,
-                              padding: '1px 5px',
-                              borderRadius: 999,
-                              background: 'var(--mera-accent)',
-                              color: '#FFF',
-                              verticalAlign: '1px',
-                            }}
-                          >
-                            Hari ini
-                          </span>
-                        )}
-                      </div>
-                      <div style={{ fontSize: 10.5, color: 'var(--mera-text-tertiary)', fontWeight: 500, marginTop: 1 }}>
-                        {formatShortDateID(day.dateISO)}
-                      </div>
-                    </th>
-                  )
-                })}
-              </tr>
-            </thead>
-
-            <tbody>
-              {/* ── Dedicated Jadwal Piket Row (1 Hari = 1 PIC) ── */}
-              <tr
+      {/* ── DESKTOP / TABLET VIEW (>= 721px): Monochrome Notion Table, Zero Horizontal Scroll ── */}
+      <div className="mera-sched-desktop">
+        <table
+          style={{
+            width: '100%',
+            borderCollapse: 'collapse',
+            tableLayout: 'fixed',
+          }}
+        >
+          <thead>
+            <tr style={{ borderBottom: '1px solid var(--mera-border)' }}>
+              <th
                 style={{
-                  borderBottom: '1.5px solid var(--mera-border-strong)',
-                  background: 'rgba(212, 155, 69, 0.07)',
+                  width: 118,
+                  textAlign: 'left',
+                  padding: '10px 14px',
+                  fontSize: 11,
+                  fontWeight: 600,
+                  color: 'var(--mera-text-tertiary)',
                 }}
               >
-                <td style={{ padding: '10px 12px', verticalAlign: 'middle' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                Kru
+              </th>
+              {schedule.days.map((day) => {
+                const isToday = day.dateISO === todayISO
+                const dc = getDresscodeForDow(day.dow)
+                return (
+                  <th
+                    key={day.dateISO}
+                    style={{
+                      padding: '10px 4px',
+                      textAlign: 'center',
+                      borderLeft: '1px solid var(--mera-border)',
+                      borderBottom: isToday ? '2px solid var(--mera-accent)' : 'none',
+                      background: isToday ? 'rgba(122, 35, 45, 0.04)' : 'transparent',
+                    }}
+                  >
                     <div
                       style={{
-                        width: 30,
-                        height: 30,
-                        borderRadius: 9,
-                        background: 'rgba(212, 155, 69, 0.18)',
-                        border: '1px solid rgba(212, 155, 69, 0.38)',
-                        color: 'var(--mera-gold)',
-                        display: 'grid',
-                        placeItems: 'center',
-                        flexShrink: 0,
+                        fontSize: 12,
+                        fontWeight: isToday ? 800 : 600,
+                        color: isToday ? 'var(--mera-accent-bright)' : 'var(--mera-text-primary)',
                       }}
                     >
-                      <ShieldCheck size={15} />
+                      {day.shortDayName}
                     </div>
-                    <div>
-                      <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--mera-text-primary)' }}>
-                        Piket (PIC)
-                      </div>
-                      <div style={{ fontSize: 10, color: 'var(--mera-text-secondary)' }}>
-                        Sen–Jum Studio · Sab–Min Hause
-                      </div>
-                    </div>
-                  </div>
-                </td>
-
-                {schedule.days.map((day) => {
-                  const pic = day.piketCrewId ? crewMap.get(day.piketCrewId) : null
-                  const isHauseDay = day.dow === 0 || day.dow === 6
-                  // Recompute checklist progress whenever checklistVersion increments
-                  void checklistVersion
-                  const prog = getPiketProgress(day.dateISO)
-                  const isComplete = prog.done === prog.total && prog.total > 0
-                  return (
-                    <td
-                      key={day.dateISO}
+                    <div
                       style={{
-                        padding: 5,
-                        borderLeft: '1px solid var(--mera-border)',
-                        verticalAlign: 'middle',
+                        fontSize: 10.5,
+                        fontWeight: 400,
+                        color: 'var(--mera-text-tertiary)',
+                        marginTop: 1,
                       }}
                     >
-                      <button
-                        type="button"
-                        onClick={() => setEditingPiketDay(day)}
-                        title={`Klik untuk buka checklist piket & foto ${day.dayName}`}
+                      {formatShortDateID(day.dateISO)}
+                    </div>
+                    <div
+                      style={{
+                        marginTop: 5,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 4,
+                        fontSize: 9.5,
+                        fontWeight: 600,
+                        color: 'var(--mera-text-secondary)',
+                      }}
+                    >
+                      <span
                         style={{
-                          width: '100%',
-                          minHeight: 40,
-                          padding: '6px 6px',
-                          borderRadius: 9,
-                          cursor: 'pointer',
-                          border: isComplete
-                            ? '1px solid rgba(16, 185, 129, 0.45)'
-                            : isHauseDay
-                            ? '1px solid rgba(217, 119, 6, 0.36)'
-                            : '1px solid rgba(16, 185, 129, 0.34)',
-                          background: isComplete
-                            ? 'rgba(16, 185, 129, 0.16)'
-                            : isHauseDay
-                            ? 'rgba(217, 119, 6, 0.12)'
-                            : 'rgba(16, 185, 129, 0.1)',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: 2,
+                          width: 7,
+                          height: 7,
+                          borderRadius: '50%',
+                          background: dc.swatch,
+                          border: dc.bordered ? '1px solid var(--mera-border-strong)' : 'none',
+                          flexShrink: 0,
                         }}
-                      >
-                        <span
-                          style={{
-                            fontSize: 12,
-                            fontWeight: 800,
-                            color: 'var(--mera-text-primary)',
-                            lineHeight: 1.15,
-                          }}
-                        >
-                          {pic ? pic.nama : '—'}
-                        </span>
-                        {prog.done > 0 && (
-                          <span
-                            style={{
-                              fontSize: 9.5,
-                              fontWeight: 700,
-                              color: isComplete ? '#10B981' : 'var(--mera-text-secondary)',
-                            }}
-                          >
-                            {isComplete ? `✓ ${prog.done}/${prog.total}` : `${prog.done}/${prog.total} cek`}
-                          </span>
-                        )}
-                      </button>
-                    </td>
-                  )
-                })}
-              </tr>
-
-              {/* ── Combined Crew Rows (Studio PRO, Studio Magang, Méra Hause) ── */}
-              {allOrderedCrews.map((crew) => {
-                const isIntern = (crew as any).status_gaji === 'INTERN'
-                const isCafe = isCafeCrewMember(crew)
-                const totalWorkDays = schedule.days.reduce(
-                  (acc, d) => acc + (d.entries.some((e) => e.crewId === crew.id) ? 1 : 0),
-                  0
-                )
-                const totalOffDays = 7 - totalWorkDays
-
-                return (
-                  <tr key={crew.id} style={{ borderBottom: '1px solid var(--mera-border)' }}>
-                    {/* Crew Info Column */}
-                    <td style={{ padding: '10px 12px', verticalAlign: 'middle' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <div
-                          style={{
-                            width: 30,
-                            height: 30,
-                            borderRadius: 9,
-                            background: 'var(--mera-surface-raised)',
-                            border: '1px solid var(--mera-border)',
-                            display: 'grid',
-                            placeItems: 'center',
-                            fontSize: 11.5,
-                            fontWeight: 800,
-                            color: 'var(--mera-text-primary)',
-                            flexShrink: 0,
-                          }}
-                        >
-                          {crew.nama.slice(0, 2).toUpperCase()}
-                        </div>
-                        <div style={{ minWidth: 0 }}>
-                          <div
-                            style={{
-                              fontSize: 13,
-                              fontWeight: 700,
-                              color: 'var(--mera-text-primary)',
-                              whiteSpace: 'nowrap',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                            }}
-                          >
-                            {crew.nama}
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 2, flexWrap: 'wrap' }}>
-                            <span
-                              style={{
-                                fontSize: 9.5,
-                                fontWeight: 700,
-                                padding: '1px 5px',
-                                borderRadius: 999,
-                                background: isIntern
-                                  ? 'rgba(59,130,246,0.14)'
-                                  : isCafe
-                                  ? 'rgba(217,119,6,0.14)'
-                                  : 'rgba(16,185,129,0.14)',
-                                color: isIntern ? '#3B82F6' : isCafe ? '#D97706' : '#10B981',
-                              }}
-                            >
-                              {isIntern ? 'Magang' : isCafe ? 'Hause' : 'Studio'}
-                            </span>
-                            <span style={{ fontSize: 10, color: 'var(--mera-text-tertiary)' }}>
-                              {totalWorkDays} kerja · {totalOffDays} libur
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* 7 Day Cells */}
-                    {schedule.days.map((day) => {
-                      const entry = day.entries.find((e) => e.crewId === crew.id) ?? null
-                      const actual = actualByCrewDate.get(`${crew.id}::${day.dateISO}`) ?? null
-                      const meta = entry ? getShiftMeta(entry.shiftKey) : null
-                      const badge = entry ? shiftBadgeStyle(entry.shiftKey) : null
-                      const isToday = day.dateISO === todayISO
-
-                      return (
-                        <td
-                          key={day.dateISO}
-                          style={{
-                            padding: 5,
-                            borderLeft: '1px solid var(--mera-border)',
-                            background: isToday ? 'rgba(122, 35, 45, 0.04)' : 'transparent',
-                            verticalAlign: 'middle',
-                          }}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => setEditingCell({ crew, day, currentEntry: entry })}
-                            title={
-                              entry
-                                ? `${entry.shiftKey} (${meta?.hours ?? ''}) · ${entry.basisText}`
-                                : `Libur · Klik untuk ubah shift ${crew.nama}`
-                            }
-                            style={{
-                              width: '100%',
-                              minHeight: 54,
-                              padding: '6px 5px',
-                              borderRadius: 9,
-                              cursor: 'pointer',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              gap: 2,
-                              transition: 'all 0.15s',
-                              border: entry
-                                ? `1px solid ${badge!.border}`
-                                : '1px dashed var(--mera-border)',
-                              background: entry ? badge!.bg : 'transparent',
-                            }}
-                          >
-                            {entry ? (
-                              <>
-                                <span
-                                  style={{
-                                    fontSize: 11,
-                                    fontWeight: 800,
-                                    color: badge!.color,
-                                    lineHeight: 1.15,
-                                  }}
-                                >
-                                  {meta?.shortLabel ?? entry.shiftKey}
-                                </span>
-                                <span
-                                  style={{
-                                    fontSize: 9.5,
-                                    color: 'var(--mera-text-secondary)',
-                                    fontWeight: 500,
-                                  }}
-                                >
-                                  {meta?.hours ?? ''}
-                                </span>
-                                {actual && (
-                                  <span
-                                    style={{
-                                      fontSize: 9,
-                                      fontWeight: 700,
-                                      color: actual.status === 'ACTIVE' ? '#10B981' : '#3B82F6',
-                                      marginTop: 1,
-                                    }}
-                                  >
-                                    {actual.status === 'ACTIVE' ? '● Bertugas' : '✓ Hadir'}
-                                  </span>
-                                )}
-                              </>
-                            ) : (
-                              <>
-                                <span style={{ fontSize: 10.5, color: 'var(--mera-text-tertiary)', fontWeight: 600 }}>
-                                  Libur
-                                </span>
-                                {actual && (
-                                  <span style={{ fontSize: 9, fontWeight: 700, color: '#10B981' }}>
-                                    ✓ Hadir
-                                  </span>
-                                )}
-                              </>
-                            )}
-                          </button>
-                        </td>
-                      )
-                    })}
-                  </tr>
+                      />
+                      <span>{dc.label}</span>
+                    </div>
+                  </th>
                 )
               })}
-            </tbody>
+            </tr>
+          </thead>
 
-            {/* Daily Headcount Footer */}
-            <tfoot>
-              <tr style={{ background: 'var(--mera-surface-raised)' }}>
-                <td
-                  style={{
-                    padding: '8px 12px',
-                    fontSize: 11,
-                    fontWeight: 700,
-                    color: 'var(--mera-text-secondary)',
-                  }}
-                >
-                  Total Kru / Hari
-                </td>
-                {schedule.days.map((day) => {
-                  const studioCnt = day.entries.filter((e) => e.team !== 'cafe').length
-                  const hauseCnt = day.entries.filter((e) => e.team === 'cafe').length
-                  return (
-                    <td
-                      key={day.dateISO}
+          <tbody>
+            {/* Section: Studio */}
+            {studioCrews.length > 0 && (
+              <>
+                <tr>
+                  <td
+                    colSpan={8}
+                    style={{
+                      padding: '7px 14px',
+                      fontSize: 10.5,
+                      fontWeight: 700,
+                      letterSpacing: '0.06em',
+                      textTransform: 'uppercase',
+                      color: 'var(--mera-text-tertiary)',
+                      background: 'var(--mera-surface-raised)',
+                      borderBottom: '1px solid var(--mera-border)',
+                    }}
+                  >
+                    Studio
+                  </td>
+                </tr>
+                {studioCrews.map(renderDesktopRow)}
+              </>
+            )}
+
+            {/* Section: Méra Hause */}
+            {hauseCrews.length > 0 && (
+              <>
+                <tr>
+                  <td
+                    colSpan={8}
+                    style={{
+                      padding: '7px 14px',
+                      fontSize: 10.5,
+                      fontWeight: 700,
+                      letterSpacing: '0.06em',
+                      textTransform: 'uppercase',
+                      color: 'var(--mera-text-tertiary)',
+                      background: 'var(--mera-surface-raised)',
+                      borderBottom: '1px solid var(--mera-border)',
+                    }}
+                  >
+                    Méra Hause
+                  </td>
+                </tr>
+                {hauseCrews.map(renderDesktopRow)}
+              </>
+            )}
+
+            {/* Section: Piket */}
+            <tr style={{ background: 'var(--mera-surface-raised)' }}>
+              <td
+                style={{
+                  padding: '12px 14px',
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                  color: 'var(--mera-text-primary)',
+                  verticalAlign: 'middle',
+                }}
+              >
+                Piket
+              </td>
+              {schedule.days.map((day) => {
+                const pic = day.piketCrewId ? crewMap.get(day.piketCrewId) : null
+                const prog = getPiketProgress(day.dateISO)
+                const isDone = prog.done === prog.total && prog.total > 0
+                const isFocusedPic = isFilteringPerson && day.piketCrewId === focusCrewId
+                const isDimmedPic = isFilteringPerson && !isFocusedPic
+
+                return (
+                  <td
+                    key={day.dateISO}
+                    style={{
+                      padding: 0,
+                      borderLeft: '1px solid var(--mera-border)',
+                      verticalAlign: 'middle',
+                      opacity: isDimmedPic ? 0.3 : 1,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="mera-sched-cell"
+                      onClick={() => setEditingPiketDay(day)}
+                      title={`Buka checklist piket ${day.dayName}`}
                       style={{
+                        width: '100%',
+                        minHeight: 46,
                         padding: '8px 4px',
-                        textAlign: 'center',
-                        borderLeft: '1px solid var(--mera-border)',
-                        fontSize: 10.5,
-                        fontWeight: 700,
-                        color: 'var(--mera-text-primary)',
+                        border: 'none',
+                        background: isFocusedPic ? 'var(--mera-accent-light)' : 'transparent',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 1,
                       }}
                     >
-                      {studioCnt} St · {hauseCnt} Hs
-                    </td>
-                  )
-                })}
-              </tr>
-            </tfoot>
-          </table>
-        </div>
+                      <span
+                        style={{
+                          fontSize: 12,
+                          fontWeight: isFocusedPic ? 800 : 700,
+                          color: isDone ? 'var(--mera-success)' : 'var(--mera-text-primary)',
+                        }}
+                      >
+                        {pic ? pic.nama : '—'}
+                      </span>
+                      {prog.done > 0 && (
+                        <span
+                          style={{
+                            fontSize: 10,
+                            color: isDone ? 'var(--mera-success)' : 'var(--mera-text-tertiary)',
+                            fontWeight: 600,
+                          }}
+                        >
+                          {isDone ? '✓ Selesai' : `${prog.done}/${prog.total}`}
+                        </span>
+                      )}
+                    </button>
+                  </td>
+                )
+              })}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      {/* ── MOBILE VIEW (<= 720px): Clean Stacked Monochrome Day List, Zero Horizontal Scroll ── */}
+      <div className="mera-sched-mobile">
+        {schedule.days.map((day, idx) => {
+          const isToday = day.dateISO === todayISO
+          const pic = day.piketCrewId ? crewMap.get(day.piketCrewId) : null
+          const prog = getPiketProgress(day.dateISO)
+          const isDone = prog.done === prog.total && prog.total > 0
+
+          const visibleEntries = isFilteringPerson
+            ? day.entries.filter((e) => e.crewId === focusCrewId)
+            : day.entries
+
+          return (
+            <div
+              key={day.dateISO}
+              style={{
+                padding: '12px 14px',
+                borderBottom: idx < schedule.days.length - 1 ? '1px solid var(--mera-border)' : 'none',
+                background: isToday ? 'rgba(122, 35, 45, 0.04)' : 'transparent',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              {/* Day Header Row + Dresscode + Piket Tap */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <span
+                    style={{
+                      fontSize: 13.5,
+                      fontWeight: 700,
+                      color: isToday ? 'var(--mera-accent-bright)' : 'var(--mera-text-primary)',
+                    }}
+                  >
+                    {day.dayName}
+                  </span>
+                  <span style={{ fontSize: 12, color: 'var(--mera-text-tertiary)' }}>
+                    {formatShortDateID(day.dateISO)}
+                  </span>
+                  {(() => {
+                    const dc = getDresscodeForDow(day.dow)
+                    return (
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          fontSize: 11,
+                          fontWeight: 500,
+                          color: 'var(--mera-text-secondary)',
+                        }}
+                      >
+                        ·
+                        <span
+                          style={{
+                            width: 7,
+                            height: 7,
+                            borderRadius: '50%',
+                            background: dc.swatch,
+                            border: dc.bordered ? '1px solid var(--mera-border-strong)' : 'none',
+                          }}
+                        />
+                        {dc.label}
+                      </span>
+                    )
+                  })()}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setEditingPiketDay(day)}
+                  style={{
+                    border: '1px solid var(--mera-border)',
+                    background: 'var(--mera-surface-raised)',
+                    borderRadius: 7,
+                    padding: '4px 9px',
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    color: isDone ? 'var(--mera-success)' : 'var(--mera-text-primary)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Piket: {pic ? pic.nama : '—'}
+                  {prog.done > 0 ? ` (${prog.done}/${prog.total})` : ''}
+                </button>
+              </div>
+
+              {/* Clean Crew Rows for This Day */}
+              {visibleEntries.length === 0 ? (
+                <div style={{ fontSize: 12, color: 'var(--mera-text-tertiary)' }}>Libur</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  {visibleEntries.map((entry) => {
+                    const c = crewMap.get(entry.crewId)
+                    if (!c) return null
+                    return (
+                      <button
+                        key={entry.crewId}
+                        type="button"
+                        onClick={() => setEditingCell({ crew: c, day, currentEntry: entry })}
+                        style={{
+                          width: '100%',
+                          padding: '6px 0',
+                          border: 'none',
+                          borderTop: '1px solid var(--mera-border)',
+                          background: 'transparent',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                        }}
+                      >
+                        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--mera-text-primary)' }}>
+                          {c.nama}
+                          {isCafeCrewMember(c) && (
+                            <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 400, color: 'var(--mera-text-tertiary)' }}>
+                              Hause
+                            </span>
+                          )}
+                        </span>
+                        <span style={{ fontSize: 12, color: 'var(--mera-text-secondary)', fontVariantNumeric: 'tabular-nums' }}>
+                          <strong style={{ fontWeight: 600, color: 'var(--mera-text-primary)' }}>
+                            {getCleanShiftLabel(entry.shiftKey)}
+                          </strong>{' '}
+                          · {getCompactHours(entry.shiftKey)}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
       </div>
 
       {/* ── Edit Shift Cell Modal ─────────────────────────────── */}
@@ -834,7 +1019,7 @@ export default function WeeklySchedulePanel({
               position: 'fixed',
               inset: 0,
               zIndex: 1200,
-              background: 'rgba(0,0,0,0.72)',
+              background: 'rgba(0,0,0,0.65)',
               backdropFilter: 'blur(6px)',
               display: 'flex',
               alignItems: 'center',
@@ -846,23 +1031,22 @@ export default function WeeklySchedulePanel({
             <div
               style={{
                 width: '100%',
-                maxWidth: 360,
+                maxWidth: 340,
                 background: 'var(--mera-surface)',
                 border: '1px solid var(--mera-border-strong)',
-                borderRadius: 18,
+                borderRadius: 16,
                 padding: 18,
                 boxShadow: 'var(--mera-shadow-xl)',
               }}
               onClick={(e) => e.stopPropagation()}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 }}>
                 <div>
-                  <h4 style={{ fontSize: 15, fontWeight: 800, color: 'var(--mera-text-primary)', margin: 0 }}>
-                    Atur Shift — {crew.nama}
+                  <h4 style={{ fontSize: 15.5, fontWeight: 700, color: 'var(--mera-text-primary)', margin: 0 }}>
+                    {crew.nama}
                   </h4>
-                  <p style={{ fontSize: 11.5, color: 'var(--mera-text-secondary)', marginTop: 2 }}>
+                  <p style={{ fontSize: 12, color: 'var(--mera-text-tertiary)', marginTop: 2 }}>
                     {day.dayName}, {formatShortDateID(day.dateISO)}
-                    {currentEntry?.basisText ? ` · ${currentEntry.basisText}` : ''}
                   </p>
                 </div>
                 <button
@@ -880,7 +1064,7 @@ export default function WeeklySchedulePanel({
                     cursor: 'pointer',
                   }}
                 >
-                  <X size={15} />
+                  <X size={14} />
                 </button>
               </div>
 
@@ -894,19 +1078,25 @@ export default function WeeklySchedulePanel({
                       onClick={() => handleUpdateCell(crew, day.dateISO, opt.key)}
                       style={{
                         textAlign: 'left',
-                        padding: '10px 12px',
-                        borderRadius: 11,
+                        padding: '11px 13px',
+                        borderRadius: 10,
                         cursor: 'pointer',
-                        border: `1.5px solid ${selected ? 'var(--mera-accent)' : 'var(--mera-border)'}`,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        border: `1px solid ${selected ? 'var(--mera-accent)' : 'var(--mera-border)'}`,
                         background: selected ? 'var(--mera-accent-light)' : 'var(--mera-surface-raised)',
                       }}
                     >
-                      <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--mera-text-primary)' }}>
-                        {opt.label}
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--mera-text-primary)' }}>
+                          {getCleanShiftLabel(opt.key)}
+                        </div>
+                        <div style={{ fontSize: 11.5, color: 'var(--mera-text-tertiary)', marginTop: 1 }}>
+                          {opt.hours} WIB
+                        </div>
                       </div>
-                      <div style={{ fontSize: 11, color: 'var(--mera-text-secondary)', marginTop: 1 }}>
-                        {opt.desc}
-                      </div>
+                      {selected && <Check size={15} color="var(--mera-accent-bright)" />}
                     </button>
                   )
                 })}
@@ -916,17 +1106,17 @@ export default function WeeklySchedulePanel({
                   onClick={() => handleUpdateCell(crew, day.dateISO, null)}
                   style={{
                     marginTop: 4,
-                    padding: '9px 12px',
-                    borderRadius: 11,
+                    padding: '10px 13px',
+                    borderRadius: 10,
                     cursor: 'pointer',
-                    fontSize: 12,
-                    fontWeight: 700,
-                    border: `1.5px solid ${!currentEntry ? 'var(--mera-accent)' : 'var(--mera-border)'}`,
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    border: `1px solid ${!currentEntry ? 'var(--mera-accent)' : 'var(--mera-border)'}`,
                     background: 'transparent',
                     color: 'var(--mera-text-secondary)',
                   }}
                 >
-                  Set Libur / Off
+                  Set Libur
                 </button>
               </div>
             </div>

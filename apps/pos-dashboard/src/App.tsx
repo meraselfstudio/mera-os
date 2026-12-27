@@ -65,6 +65,7 @@ const cafeCrewNavItems: Array<{ key: ViewKey; label: string; icon: React.ReactNo
   { key: 'stock_opname', label: 'Opname', icon: <ClipboardList size={18} /> },
   { key: 'cafe_expenses', label: 'Rekap', icon: <Wallet size={18} /> },
   { key: 'members', label: 'Member', icon: <Award size={18} /> },
+  { key: 'attendance', label: 'Attendance', icon: <Clock3 size={18} /> },
   { key: 'settings', label: 'Setting', icon: <Settings size={18} /> },
 ]
 
@@ -74,6 +75,7 @@ const cafeOwnerNavItems: Array<{ key: ViewKey; label: string; icon: React.ReactN
   { key: 'stock_opname', label: 'Opname', icon: <ClipboardList size={18} /> },
   { key: 'cafe_expenses', label: 'Rekap', icon: <Wallet size={18} /> },
   { key: 'members', label: 'Member', icon: <Award size={18} /> },
+  { key: 'attendance', label: 'Attendance', icon: <Clock3 size={18} /> },
   { key: 'cafe_finance', label: 'Finance', icon: <Banknote size={18} /> },
   { key: 'settings', label: 'Setting', icon: <Settings size={18} /> },
 ]

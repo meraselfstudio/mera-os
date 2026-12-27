@@ -14,41 +14,55 @@ export interface PiketChecklistTemplateItem {
 
 export const PIKET_CHECKLIST_ITEMS: PiketChecklistTemplateItem[] = [
   {
-    id: 'lobby_teras',
-    label: 'Area Depan, Lobby & Teras',
-    desc: 'Sapu & pel lantai, tata meja/kursi, bersihkan kaca pintu & cermin',
+    id: 'kamar_mandi',
+    label: 'Kamar Mandi',
+    desc: 'Bersihkan lantai & kloset, pastikan bersih dan tidak bau, cek tisu roll, sabun, serta trashbag',
   },
   {
-    id: 'parkiran',
-    label: 'Area Parkiran',
-    desc: 'Sapu sampah plastik, daun, dan puntung rokok di area depan',
+    id: 'westafel',
+    label: 'Westafel',
+    desc: 'Bersihkan area wastafel & cermin dari bekas air/sabun, pastikan handwash tersedia dan kering rapi',
   },
   {
-    id: 'studio_bar',
-    label: 'Area Studio / Bar & Indoor',
-    desc: 'Sapu ruang studio & rapikan properti / lap counter bar & meja tamu',
+    id: 'tanaman',
+    label: 'Merawat Tanaman (Indoor dan Outdoor)',
+    desc: 'Siram tanaman indoor & outdoor secukupnya, ganti air dalam vas, buang daun kering/layu, dan rapikan posisi pot',
   },
   {
-    id: 'toilet_wastafel',
-    label: 'Toilet & Wastafel',
-    desc: 'Cek kebersihan, handwash, tisu toilet, dan trashbag baru',
+    id: 'kaca_all_area',
+    label: 'Kaca All Area (Pintu, Jendela, Glassblock)',
+    desc: 'Bersihkan kaca pintu masuk, jendela, dan glassblock dari sidik jari & debu menggunakan glass cleaner',
   },
   {
-    id: 'refill',
-    label: 'Refill Perlengkapan & Pewangi',
-    desc: 'Tisu wajah, glass cleaner, lap micro-fiber, pewangi ruangan aktif',
+    id: 'teras_parkir',
+    label: 'Teras dan Area Parkir',
+    desc: 'Sapu dan bersihkan teras & parkiran dari sampah, daun, dan puntung rokok; rapikan meja/kursi teras',
   },
   {
-    id: 'perangkat',
-    label: 'Kesiapan Perangkat & Kasir',
-    desc: 'Lighting, kamera, printer / mesin kopi & kasir siap operasional',
+    id: 'rak_tangga_bar',
+    label: 'Rak (Tangga, Bar)',
+    desc: 'Lap debu dan tata rapi seluruh display, properti, serta perlengkapan di rak area tangga dan bar',
+  },
+  {
+    id: 'refill_pewangi',
+    label: 'Refill Perlengkapan dan Pewangi',
+    desc: 'Isi ulang tisu, sabun handwash, trashbag baru, cairan pembersih kaca, dan pastikan pewangi ruangan aktif',
   },
 ]
 
 export interface PiketItemState {
   checked: boolean
-  photoUrl: string | null
+  /** Multiple evidence photos per checklist item */
+  photos?: string[]
+  /** Legacy single-photo field for backwards compatibility */
+  photoUrl?: string | null
   updatedAt: string | null
+}
+
+function getItemPhotos(st?: PiketItemState): string[] {
+  if (!st) return []
+  if (Array.isArray(st.photos)) return st.photos
+  return st.photoUrl ? [st.photoUrl] : []
 }
 
 export type PiketChecklistRecord = Record<string, PiketItemState>
@@ -81,7 +95,7 @@ export function getPiketProgress(dateISO: string): { done: number; photos: numbe
   for (const item of PIKET_CHECKLIST_ITEMS) {
     const st = rec[item.id]
     if (st?.checked) done++
-    if (st?.photoUrl) photos++
+    photos += getItemPhotos(st).length
   }
   return { done, photos, total }
 }
@@ -158,14 +172,25 @@ export default function PiketChecklistModal({
   const [record, setRecord] = useState<PiketChecklistRecord>(() => loadPiketChecklist(day.dateISO))
   const [uploadingId, setUploadingId] = useState<string | null>(null)
   const [previewPhoto, setPreviewPhoto] = useState<{ url: string; label: string } | null>(null)
-  const fileInputsRef = useRef<Record<string, HTMLInputElement | null>>({})
+  const cameraInputsRef = useRef<Record<string, HTMLInputElement | null>>({})
+  const galleryInputsRef = useRef<Record<string, HTMLInputElement | null>>({})
 
   useEffect(() => {
     setRecord(loadPiketChecklist(day.dateISO))
   }, [day.dateISO])
 
   const isHauseDay = day.dow === 0 || day.dow === 6
-  const eligiblePool = allCrews.filter((c) => (isHauseDay ? isCafeCrewMember(c) : !isCafeCrewMember(c)))
+  const unitPool = allCrews.filter((c) => (isHauseDay ? isCafeCrewMember(c) : !isCafeCrewMember(c)))
+  const shiftByCrew = new Map(day.entries.map((e) => [e.crewId, e.shiftKey]))
+  // PIC Piket wajib Shift 1 / Opening (bukan Shift 2)
+  const shift1Only = unitPool.filter((c) => {
+    const sk = shiftByCrew.get(c.id)
+    if (!sk) return false
+    if (isHauseDay) return sk === 'Cafe Shift 1' || sk === 'Méra Hause Full Time'
+    if (day.dow === 5) return sk === 'Weekend Shift 1' || sk === 'Weekend Full Time'
+    return sk === 'Weekday Full Time'
+  })
+  const eligiblePool = shift1Only.length > 0 ? shift1Only : unitPool
   const currentPic = allCrews.find((c) => c.id === day.piketCrewId) ?? null
 
   const updateRecord = (next: PiketChecklistRecord) => {
@@ -175,27 +200,34 @@ export default function PiketChecklistModal({
   }
 
   const toggleItem = (itemId: string) => {
-    const prev = record[itemId] ?? { checked: false, photoUrl: null, updatedAt: null }
+    const prev = record[itemId]
+    const existingPhotos = getItemPhotos(prev)
     updateRecord({
       ...record,
       [itemId]: {
-        ...prev,
-        checked: !prev.checked,
+        checked: !(prev?.checked ?? false),
+        photos: existingPhotos,
         updatedAt: new Date().toISOString(),
       },
     })
   }
 
-  const handleFileChange = async (itemId: string, file: File | undefined) => {
-    if (!file) return
+  const handleFilesChange = async (itemId: string, fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return
+    const files = Array.from(fileList)
     setUploadingId(itemId)
     try {
-      const photoUrl = await uploadPiketPhoto(day.dateISO, itemId, file)
+      const uploadedUrls: string[] = []
+      for (const file of files) {
+        const url = await uploadPiketPhoto(day.dateISO, itemId, file)
+        uploadedUrls.push(url)
+      }
+      const prevPhotos = getItemPhotos(record[itemId])
       updateRecord({
         ...record,
         [itemId]: {
           checked: true,
-          photoUrl,
+          photos: [...prevPhotos, ...uploadedUrls],
           updatedAt: new Date().toISOString(),
         },
       })
@@ -204,21 +236,22 @@ export default function PiketChecklistModal({
     }
   }
 
-  const removePhoto = (itemId: string) => {
+  const removePhotoAt = (itemId: string, photoIdx: number) => {
     const prev = record[itemId]
     if (!prev) return
+    const nextPhotos = getItemPhotos(prev).filter((_, idx) => idx !== photoIdx)
     updateRecord({
       ...record,
       [itemId]: {
-        ...prev,
-        photoUrl: null,
+        checked: prev.checked,
+        photos: nextPhotos,
         updatedAt: new Date().toISOString(),
       },
     })
   }
 
   const doneCount = PIKET_CHECKLIST_ITEMS.filter((i) => record[i.id]?.checked).length
-  const photoCount = PIKET_CHECKLIST_ITEMS.filter((i) => record[i.id]?.photoUrl).length
+  const photoCount = PIKET_CHECKLIST_ITEMS.reduce((sum, i) => sum + getItemPhotos(record[i.id]).length, 0)
   const totalCount = PIKET_CHECKLIST_ITEMS.length
   const pct = Math.round((doneCount / totalCount) * 100)
 
@@ -368,16 +401,18 @@ export default function PiketChecklistModal({
 
         {/* Checklist Items */}
         <div style={{ flex: 1, overflowY: 'auto', padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {PIKET_CHECKLIST_ITEMS.map((item) => {
-            const st = record[item.id] ?? { checked: false, photoUrl: null, updatedAt: null }
+          {PIKET_CHECKLIST_ITEMS.map((item, idx) => {
+            const st = record[item.id]
+            const isChecked = st?.checked ?? false
+            const photos = getItemPhotos(st)
             const isUploading = uploadingId === item.id
 
             return (
               <div
                 key={item.id}
                 style={{
-                  background: st.checked ? 'rgba(16, 185, 129, 0.06)' : 'var(--mera-surface-raised)',
-                  border: `1px solid ${st.checked ? 'rgba(16, 185, 129, 0.34)' : 'var(--mera-border)'}`,
+                  background: isChecked ? 'rgba(16, 185, 129, 0.06)' : 'var(--mera-surface-raised)',
+                  border: `1px solid ${isChecked ? 'rgba(16, 185, 129, 0.34)' : 'var(--mera-border)'}`,
                   borderRadius: 12,
                   padding: '11px 12px',
                   display: 'flex',
@@ -402,7 +437,7 @@ export default function PiketChecklistModal({
                     }}
                   >
                     <span style={{ marginTop: 1, flexShrink: 0 }}>
-                      {st.checked ? (
+                      {isChecked ? (
                         <CheckCircle2 size={18} color="#10B981" />
                       ) : (
                         <Circle size={18} color="var(--mera-text-tertiary)" />
@@ -414,11 +449,11 @@ export default function PiketChecklistModal({
                           fontSize: 13,
                           fontWeight: 700,
                           color: 'var(--mera-text-primary)',
-                          textDecoration: st.checked ? 'line-through' : 'none',
-                          opacity: st.checked ? 0.85 : 1,
+                          textDecoration: isChecked ? 'line-through' : 'none',
+                          opacity: isChecked ? 0.85 : 1,
                         }}
                       >
-                        {item.label}
+                        {idx + 1}. {item.label}
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--mera-text-secondary)', marginTop: 2 }}>
                         {item.desc}
@@ -426,103 +461,149 @@ export default function PiketChecklistModal({
                     </div>
                   </button>
 
-                  {/* Upload Photo Button */}
+                  {/* Hidden File Inputs: Direct Camera + Multi-select Gallery */}
                   <input
                     ref={(el) => {
-                      fileInputsRef.current[item.id] = el
+                      cameraInputsRef.current[item.id] = el
                     }}
                     type="file"
                     accept="image/*"
                     capture="environment"
                     style={{ display: 'none' }}
                     onChange={(e) => {
-                      void handleFileChange(item.id, e.target.files?.[0])
+                      void handleFilesChange(item.id, e.target.files)
                       e.target.value = ''
                     }}
                   />
+                  <input
+                    ref={(el) => {
+                      galleryInputsRef.current[item.id] = el
+                    }}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      void handleFilesChange(item.id, e.target.files)
+                      e.target.value = ''
+                    }}
+                  />
+                </div>
+
+                {/* Action Row: Foto Langsung (Kamera) or Pilih dari Galeri (multi-photo) */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 7, paddingLeft: 27, flexWrap: 'wrap' }}>
                   <button
                     type="button"
                     disabled={isUploading}
-                    onClick={() => fileInputsRef.current[item.id]?.click()}
+                    onClick={() => cameraInputsRef.current[item.id]?.click()}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: 5,
                       padding: '6px 10px',
-                      fontSize: 11,
+                      fontSize: 11.5,
                       fontWeight: 700,
                       borderRadius: 8,
-                      border: '1px solid var(--mera-border-strong)',
-                      background: st.photoUrl ? 'var(--mera-surface)' : 'var(--mera-accent)',
-                      color: st.photoUrl ? 'var(--mera-text-primary)' : '#FFF',
+                      border: 'none',
+                      background: photos.length > 0 ? 'var(--mera-surface)' : 'var(--mera-accent)',
+                      color: photos.length > 0 ? 'var(--mera-text-primary)' : '#FFF',
                       cursor: isUploading ? 'wait' : 'pointer',
-                      flexShrink: 0,
                       whiteSpace: 'nowrap',
                     }}
                   >
-                    {st.photoUrl ? <Upload size={12} /> : <Camera size={12} />}
-                    {isUploading ? 'Upload...' : st.photoUrl ? 'Ganti Foto' : 'Upload Foto'}
+                    <Camera size={12.5} />
+                    {isUploading ? 'Mengunggah...' : photos.length > 0 ? '+ Foto Langsung' : 'Foto Langsung'}
                   </button>
+
+                  <button
+                    type="button"
+                    disabled={isUploading}
+                    onClick={() => galleryInputsRef.current[item.id]?.click()}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      padding: '6px 10px',
+                      fontSize: 11.5,
+                      fontWeight: 600,
+                      borderRadius: 8,
+                      border: '1px solid var(--mera-border-strong)',
+                      background: 'var(--mera-surface)',
+                      color: 'var(--mera-text-primary)',
+                      cursor: isUploading ? 'wait' : 'pointer',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    <Upload size={12.5} />
+                    {photos.length > 0 ? '+ Galeri' : 'Galeri'}
+                  </button>
+
+                  {photos.length > 0 && (
+                    <span style={{ fontSize: 11, color: 'var(--mera-text-tertiary)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <ImageIcon size={12} /> {photos.length} foto
+                    </span>
+                  )}
                 </div>
 
-                {/* Photo Thumbnail Preview */}
-                {st.photoUrl && (
+                {/* Multi-Photo Thumbnail Grid */}
+                {photos.length > 0 && (
                   <div
                     style={{
                       display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 10,
-                      paddingTop: 6,
+                      flexWrap: 'wrap',
+                      gap: 8,
+                      paddingTop: 8,
+                      paddingLeft: 27,
                       borderTop: '1px solid var(--mera-border)',
                     }}
                   >
-                    <button
-                      type="button"
-                      onClick={() => setPreviewPhoto({ url: st.photoUrl!, label: item.label })}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 8,
-                        border: 'none',
-                        background: 'transparent',
-                        padding: 0,
-                        cursor: 'pointer',
-                        color: 'var(--mera-text-secondary)',
-                        fontSize: 11,
-                        fontWeight: 600,
-                      }}
-                    >
-                      <img
-                        src={st.photoUrl}
-                        alt={item.label}
-                        style={{
-                          width: 44,
-                          height: 44,
-                          objectFit: 'cover',
-                          borderRadius: 8,
-                          border: '1px solid var(--mera-border-strong)',
-                        }}
-                      />
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                        <ImageIcon size={12} /> Lihat foto bukti
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => removePhoto(item.id)}
-                      title="Hapus foto"
-                      style={{
-                        border: 'none',
-                        background: 'transparent',
-                        color: 'var(--mera-text-tertiary)',
-                        cursor: 'pointer',
-                        padding: 4,
-                      }}
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    {photos.map((url, pIdx) => (
+                      <div key={`${item.id}-${pIdx}`} style={{ position: 'relative', width: 56, height: 56 }}>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewPhoto({ url, label: `${item.label} (${pIdx + 1}/${photos.length})` })}
+                          style={{
+                            width: '100%',
+                            height: '100%',
+                            padding: 0,
+                            border: '1px solid var(--mera-border-strong)',
+                            borderRadius: 9,
+                            overflow: 'hidden',
+                            background: 'transparent',
+                            cursor: 'pointer',
+                            display: 'block',
+                          }}
+                        >
+                          <img
+                            src={url}
+                            alt={`${item.label} ${pIdx + 1}`}
+                            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removePhotoAt(item.id, pIdx)}
+                          title="Hapus foto ini"
+                          style={{
+                            position: 'absolute',
+                            top: -6,
+                            right: -6,
+                            width: 19,
+                            height: 19,
+                            borderRadius: '50%',
+                            border: '1px solid var(--mera-border-strong)',
+                            background: 'var(--mera-surface)',
+                            color: 'var(--mera-text-primary)',
+                            display: 'grid',
+                            placeItems: 'center',
+                            cursor: 'pointer',
+                            padding: 0,
+                          }}
+                        >
+                          <Trash2 size={10} />
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>

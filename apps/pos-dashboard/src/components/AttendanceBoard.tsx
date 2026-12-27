@@ -360,8 +360,8 @@ export default function AttendanceBoard({
         return () => clearInterval(t)
     }, [])
 
-    const load = useCallback(async () => {
-        setLoading(true)
+    const load = useCallback(async (silent = false) => {
+        if (!silent) setLoading(true)
         const day = todayISO()
         const isoStart = wibDayToISOStart(day)
         const isoEnd = wibDayToISOEnd(day)
@@ -404,13 +404,13 @@ export default function AttendanceBoard({
         let mounted = true
         let lastLoadAt = Date.now()
 
-        void loadRef.current()
+        void loadRef.current(false)
 
-        // Visibility-aware polling instead of postgres_changes Realtime
+        // Silent visibility-aware polling instead of postgres_changes Realtime (no loading flicker)
         const onVisibilityChange = () => {
             if (document.visibilityState === 'visible' && mounted && Date.now() - lastLoadAt > 20_000) {
                 lastLoadAt = Date.now()
-                void loadRef.current()
+                void loadRef.current(true)
             }
         }
         document.addEventListener('visibilitychange', onVisibilityChange)
@@ -418,7 +418,7 @@ export default function AttendanceBoard({
         const pollId = window.setInterval(() => {
             if (document.visibilityState === 'visible' && mounted) {
                 lastLoadAt = Date.now()
-                void loadRef.current()
+                void loadRef.current(true)
             }
         }, 60_000)
 
@@ -640,25 +640,30 @@ export default function AttendanceBoard({
                                 </span>
                             </div>
 
-                            {/* Late Warning (only if applicable) */}
-                            {isWorking && activeAtt && activeAtt.late_minutes > 0 && (
-                                <div
-                                    style={{
-                                        fontSize: 11,
-                                        color: '#D97706',
-                                        fontWeight: 600,
-                                        background: 'rgba(245,158,11,0.1)',
-                                        borderRadius: 8,
-                                        padding: '5px 8px',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        gap: 5,
-                                    }}
-                                >
-                                    <AlertTriangle size={12} style={{ flexShrink: 0 }} />
-                                    <span>Telat {activeAtt.late_minutes} mnt ({isIntern ? 'Intern Rp 0' : `−${fmtRp(activeAtt.penalty_amount)}`})</span>
-                                </div>
-                            )}
+                            {/* Late Highlight (both working & done — no fee/money shown) */}
+                            {(() => {
+                                const attForLate = activeAtt ?? doneAtt
+                                if (!attForLate || attForLate.late_minutes <= 0) return null
+                                return (
+                                    <div
+                                        style={{
+                                            fontSize: 11.5,
+                                            color: '#D97706',
+                                            fontWeight: 700,
+                                            background: 'rgba(245,158,11,0.14)',
+                                            border: '1px solid rgba(245,158,11,0.32)',
+                                            borderRadius: 9,
+                                            padding: '6px 10px',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            gap: 6,
+                                        }}
+                                    >
+                                        <AlertTriangle size={13} style={{ flexShrink: 0 }} />
+                                        <span>Terlambat {attForLate.late_minutes} menit</span>
+                                    </div>
+                                )
+                            })()}
 
                             {/* Action Buttons */}
                             {isWorking && activeAtt ? (
@@ -755,7 +760,7 @@ export default function AttendanceBoard({
                     onDone={() => {
                         const targetId = clockInTarget.id
                         setClockInTarget(null)
-                        load()
+                        load(true)
                         // Studio crew enters POS Dashboard; Cafe crew enters Méra Member Card management
                         if (onClockIn) onClockIn(targetId)
                     }}
@@ -770,7 +775,7 @@ export default function AttendanceBoard({
                     attendance={attendance}
                     crew_list={crew}
                     onClose={() => setClockOutTarget(null)}
-                    onDone={(shouldLogout) => { setClockOutTarget(null); load(); if (shouldLogout && onLogout) onLogout() }}
+                    onDone={(shouldLogout) => { setClockOutTarget(null); load(true); if (shouldLogout && onLogout) onLogout() }}
                 />
             )}
         </div>
@@ -911,22 +916,31 @@ function ClockInModal({ crew, attendance, suggestedShift = null, onClose, onDone
                     }}>
                         <p style={{ fontWeight: 700, fontSize: 12, color: 'var(--mera-text-primary)', marginBottom: 1 }}>{s.label}</p>
                         <p style={{ fontSize: 11, color: 'var(--mera-text-tertiary)' }}>
-                            {s.desc}{!isIntern && ` · ${fmtRp(s.rate)}`}
+                            {s.desc}
                         </p>
                     </button>
                 ))}
             </div>
 
-            {/* Late/penalty preview (PRO only) */}
-            {shift && !isIntern && (
-                <div style={{ padding: '8px 12px', borderRadius: 'var(--mera-radius-md)', marginBottom: 14, background: lateMin > 0 ? 'var(--mera-warning-bg)' : 'var(--mera-success-bg)' }}>
+            {/* Lateness highlight (no fee/money displayed) */}
+            {shift && (
+                <div style={{
+                    padding: '9px 12px',
+                    borderRadius: 'var(--mera-radius-md)',
+                    marginBottom: 14,
+                    background: lateMin > 0 ? 'var(--mera-warning-bg)' : 'var(--mera-success-bg)',
+                    border: lateMin > 0 ? '1px solid rgba(245, 158, 11, 0.34)' : '1px solid rgba(16, 185, 129, 0.28)',
+                }}>
                     {lateMin > 0 ? (
-                        <>
-                            <p style={{ fontSize: 12, fontWeight: 700, color: 'var(--mera-warning)' }}><AlertTriangle size={14} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 4 }} /> Terlambat {lateMin} menit</p>
-                            <p style={{ fontSize: 11, color: 'var(--mera-text-secondary)', marginTop: 2 }}>Potongan: {fmtRp(penalty)}</p>
-                        </>
+                        <p style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--mera-warning)' }}>
+                            <AlertTriangle size={14} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 5 }} />
+                            Terlambat {lateMin} menit
+                        </p>
                     ) : (
-                        <p style={{ fontSize: 12, fontWeight: 700, color: 'var(--mera-success)' }}><CheckCircle2 size={14} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 4 }} /> Tepat waktu (dalam grace period 10 menit)</p>
+                        <p style={{ fontSize: 12, fontWeight: 700, color: 'var(--mera-success)' }}>
+                            <CheckCircle2 size={14} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 5 }} />
+                            Tepat waktu
+                        </p>
                     )}
                 </div>
             )}
@@ -1094,92 +1108,42 @@ function ClockOutModal({ crew, att, attendance, crew_list, onClose, onDone }: {
         <Modal onClose={onClose}>
             <ModalHeader title={`Clock Out — ${crew.nama}`} subtitle={`Masuk: ${fmtTime(att.clock_in)} · Shift: ${att.shift_type}`} onClose={onClose} />
 
-            {/* ── Omset Recap (Studio PRO only) ─────────────── */}
-            {!isIntern && !isCafe && (
-                <div style={{ background: 'var(--mera-surface-raised)', borderRadius: 'var(--mera-radius-md)', padding: '12px 14px', marginBottom: 14 }}>
-                    <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--mera-text-tertiary)', marginBottom: 8 }}>
-                        Rekap Omset Hari Ini
-                    </p>
-                    {omset === null ? (
-                        <p style={{ fontSize: 12, color: 'var(--mera-text-tertiary)' }}>Memuat...</p>
+            {/* ── Lateness Highlight (no fee/money displayed) ── */}
+            <div style={{
+                background: att.late_minutes > 0 ? 'var(--mera-warning-bg)' : 'var(--mera-success-bg)',
+                border: att.late_minutes > 0 ? '1px solid rgba(245, 158, 11, 0.34)' : '1px solid rgba(16, 185, 129, 0.28)',
+                borderRadius: 'var(--mera-radius-md)',
+                padding: '10px 14px',
+                marginBottom: 14,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+            }}>
+                <span style={{
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    color: att.late_minutes > 0 ? 'var(--mera-warning)' : 'var(--mera-success)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                }}>
+                    {att.late_minutes > 0 ? (
+                        <>
+                            <AlertTriangle size={14} />
+                            Terlambat {att.late_minutes} menit
+                        </>
                     ) : (
                         <>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                                <span style={{ fontSize: 12, color: 'var(--mera-text-secondary)' }}>💵 Tunai</span>
-                                <span style={{ fontSize: 12, fontWeight: 600 }}>{fmtRp(omset.cash)}</span>
-                            </div>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-                                <span style={{ fontSize: 12, color: 'var(--mera-text-secondary)' }}>🔷 QRIS / Transfer</span>
-                                <span style={{ fontSize: 12, fontWeight: 600 }}>{fmtRp(omset.qris)}</span>
-                            </div>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--mera-border)', paddingTop: 8 }}>
-                                <span style={{ fontSize: 13, fontWeight: 700 }}>Total</span>
-                                <span style={{ fontSize: 14, fontWeight: 800, color: omset.total >= target ? 'var(--mera-success)' : 'var(--mera-text-primary)' }}>{fmtRp(omset.total)}</span>
-                            </div>
-                            <div style={{ marginTop: 10 }}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                                    <span style={{ fontSize: 10, color: 'var(--mera-text-tertiary)' }}>Target Omset Harian</span>
-                                    <span style={{ fontSize: 10, color: 'var(--mera-text-tertiary)' }}>{fmtRp(target)}</span>
-                                </div>
-                                <div style={{ height: 6, background: 'rgba(255,255,255,0.08)', borderRadius: 3, overflow: 'hidden' }}>
-                                    <div style={{ height: '100%', width: `${Math.min(omset.total / target * 100, 100).toFixed(0)}%`, background: omset.total >= target ? 'var(--mera-success)' : 'var(--mera-accent)', borderRadius: 3, transition: 'width 0.5s' }} />
-                                </div>
-                            </div>
-                            {omset.total >= target && (
-                                <p style={{ fontSize: 11, marginTop: 8, color: 'var(--mera-success)', fontWeight: 700 }}>
-                                    <CheckCircle2 size={14} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 4 }} /> Target tercapai! Bonus per kru: {fmtRp(bonus)}
-                                </p>
-                            )}
+                            <CheckCircle2 size={14} />
+                            Hadir tepat waktu
                         </>
                     )}
-                </div>
-            )}
-
-            {/* ── Cafe Méra Hause Shift Recap ─────────────── */}
-            {isCafe && (
-                <div style={{ background: 'var(--mera-surface-raised)', borderRadius: 'var(--mera-radius-md)', padding: '12px 14px', marginBottom: 14 }}>
-                    <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--mera-text-tertiary)', marginBottom: 8 }}>
-                        Info Shift Méra Hause
-                    </p>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 5 }}>
-                        <span style={{ fontSize: 12, color: 'var(--mera-text-secondary)' }}>☕ Shift</span>
-                        <span style={{ fontSize: 12, fontWeight: 600 }}>{att.shift_type}</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 5 }}>
-                        <span style={{ fontSize: 12, color: 'var(--mera-text-secondary)' }}>👥 Total Kru Hadir Hari Ini</span>
-                        <span style={{ fontSize: 12, fontWeight: 600 }}>{cafeAttToday.length} orang</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--mera-border)', paddingTop: 8, marginTop: 6 }}>
-                        <span style={{ fontSize: 13, fontWeight: 700 }}>Gaji Harian</span>
-                        <span style={{ fontSize: 14, fontWeight: 800, color: 'var(--mera-success)' }}>{fmtRp(effectiveBaseRate)}</span>
-                    </div>
-                    {isSoloCafe && (
-                        <div style={{
-                            marginTop: 10, padding: '8px 10px', borderRadius: 'var(--mera-radius-sm)',
-                            background: 'rgba(98, 33, 40, 0.2)', border: '1px solid rgba(139, 26, 26, 0.35)',
-                            color: '#E0B88A', fontSize: 11, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6
-                        }}>
-                            <span>⭐</span>
-                            <span>Solo Shift: Hanya 1 kru yang hadir hari ini, rate disesuaikan menjadi Rp 75.000/hari.</span>
-                        </div>
-                    )}
-                </div>
-            )}
-
-            {/* ── Pay Breakdown ─────────────── */}
-            {!isIntern ? (
-                <div style={{ background: 'var(--mera-error-bg)', border: '1px solid var(--mera-error-border)', borderRadius: 'var(--mera-radius-md)', padding: '12px 14px', marginBottom: 14 }}>
-                    <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--mera-text-tertiary)', marginBottom: 8 }}>
-                        Info Kedisiplinan
-                    </p>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 5 }}>
-                        <span style={{ fontSize: 11, color: 'var(--mera-text-secondary)' }}>Potongan Telat ({att.late_minutes}m)</span>
-                        <span style={{ fontSize: 11, fontWeight: 600, color: att.penalty_amount > 0 ? 'var(--mera-error)' : 'var(--mera-text-tertiary)' }}>
-                            {att.penalty_amount > 0 ? `−${fmtRp(att.penalty_amount)}` : '–'}
-                        </span>
-                    </div>
-                </div>
-            ) : null}
+                </span>
+                <span style={{ fontSize: 11, color: 'var(--mera-text-secondary)', fontWeight: 600 }}>
+                    {att.shift_type}
+                </span>
+            </div>
 
             {/* ── Webcam ─────────────────── */}
             <div style={{ marginBottom: 14 }}>

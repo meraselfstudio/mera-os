@@ -663,24 +663,30 @@ a {
     .pos-bottom-dock {
         display: flex !important;
         position: fixed;
-        left: 12px;
-        right: 12px;
-        bottom: 12px;
+        left: 10px;
+        right: 10px;
+        bottom: 10px;
         z-index: 600;
-        padding: 6px;
-        gap: 4px;
+        padding: 5px;
+        gap: 2px;
         border-radius: 20px;
         background: var(--mera-topbar-bg);
         border: 1px solid var(--mera-border-strong);
         box-shadow: var(--mera-shadow-lg);
         backdrop-filter: saturate(180%) blur(22px);
         -webkit-backdrop-filter: saturate(180%) blur(22px);
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+
+    .pos-bottom-dock::-webkit-scrollbar {
+        display: none;
     }
 
     .pos-dock-btn {
-        flex: 1;
-        min-width: 0;
-        padding: 7px 4px;
+        flex: 1 0 46px;
+        min-width: 46px;
+        padding: 7px 3px;
         border-radius: 14px;
         border: none;
         background: transparent;
@@ -690,9 +696,16 @@ a {
         align-items: center;
         justify-content: center;
         gap: 3px;
-        font-size: 10px;
+        font-size: 9.5px;
         font-weight: 600;
+        white-space: nowrap;
         transition: all 0.2s var(--mera-ease);
+    }
+
+    .pos-dock-label {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
 
     .pos-dock-btn.is-active {
@@ -917,6 +930,33 @@ a {
     }
     50% {
         box-shadow: 0 16px 38px rgba(0, 0, 0, 0.44), 0 0 0 1.5px rgba(245, 208, 138, 0.8), 0 0 28px rgba(212, 155, 69, 0.32);
+    }
+}
+
+/* ── Minimalist Weekly Schedule (Notion / Apple Monochrome) ── */
+.mera-sched-desktop {
+    display: block;
+}
+
+.mera-sched-mobile {
+    display: none;
+}
+
+.mera-sched-cell {
+    transition: background 0.14s ease;
+}
+
+.mera-sched-cell:hover {
+    background: var(--mera-surface-hover) !important;
+}
+
+@media (max-width: 720px) {
+    .mera-sched-desktop {
+        display: none;
+    }
+
+    .mera-sched-mobile {
+        display: block;
     }
 }
 

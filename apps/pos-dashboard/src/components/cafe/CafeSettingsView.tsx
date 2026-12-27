@@ -239,33 +239,6 @@ export const CafeSettingsView: React.FC<CafeSettingsViewProps> = ({
           </button>
         </div>
 
-        {role !== 'owner' && (
-          <button
-            type="button"
-            onClick={onOpenAttendance}
-            style={{
-              width: '100%', padding: '13px 14px', border: 'none',
-              borderBottom: '1px solid var(--hause-border)',
-              background: 'transparent',
-              display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer',
-              color: 'var(--hause-ink)', textAlign: 'left',
-            }}
-          >
-            <span style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Clock3 size={17} color="var(--hause-price)" />
-              <span>
-                <div style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--hause-ink)' }}>
-                  Absensi &amp; Clock-Out
-                </div>
-                <div style={{ fontSize: '11px', color: 'var(--hause-ink-soft)', marginTop: '1px' }}>
-                  Clock-out pulang atau ganti shift
-                </div>
-              </span>
-            </span>
-            <ChevronRight size={16} color="var(--hause-ink-soft)" />
-          </button>
-        )}
-
         <button
           type="button"
           onClick={() => setShowProductMgmt(true)}

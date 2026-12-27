@@ -153,6 +153,34 @@ export function getAvailableShiftsForCrewDay(c: Crew, dow: number): ShiftItem[] 
 const DAY_NAMES = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu']
 const SHORT_DAY_NAMES = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab']
 
+export interface DresscodeInfo {
+  label: string
+  swatch: string
+  bordered?: boolean
+}
+
+export function getDresscodeForDow(dow: number): DresscodeInfo {
+  switch (dow) {
+    case 1:
+      return { label: 'Maroon', swatch: '#7A232D' }
+    case 2:
+      return { label: 'Hitam', swatch: '#18181B', bordered: true }
+    case 3:
+      return { label: 'Putih', swatch: '#FFFFFF', bordered: true }
+    case 4:
+      return { label: 'Coklat', swatch: '#7C4D2B' }
+    case 5:
+      return {
+        label: 'Batik/Motif',
+        swatch: 'conic-gradient(#7A232D 0 90deg, #D49B45 90deg 180deg, #3E2723 180deg 270deg, #E8D5B7 270deg)',
+      }
+    case 6:
+    case 0:
+    default:
+      return { label: 'Hitam', swatch: '#18181B', bordered: true }
+  }
+}
+
 // ── WIB Date Helpers ──────────────────────────────────────────
 export function getTodayWibISO(): string {
   const wib = new Date(Date.now() + 7 * 60 * 60 * 1000)
@@ -697,9 +725,10 @@ export function generateWeeklyScheduleFromHistory(params: {
     }
   }
 
-  // ── 4. Jadwal Piket (1 Hari = 1 PIC) ─────────────────────────
-  // Senin–Jumat (dow 1..5): crew Studio yang masuk hari itu (PRO + Magang, rotasi adil).
-  // Sabtu–Minggu (dow 6, 0): crew Méra Hause yang masuk hari itu (rotasi adil).
+  // ── 4. Jadwal Piket (1 Hari = 1 PIC, WAJIB Shift 1 / Opening) ─
+  // Senin–Kamis (dow 1..4): crew Studio yang masuk Weekday Full Time (opening 11.30).
+  // Jumat (dow 5): crew Studio yang masuk Weekend Shift 1 (atau Weekend Full Time 08.30; DILARANG Shift 2).
+  // Sabtu–Minggu (dow 6, 0): WAJIB crew Méra Hause yang masuk Cafe Shift 1 (fallback Full Time; DILARANG Shift 2).
   const piketCount = new Map<string, number>()
   crews.forEach((c) => piketCount.set(c.id, 0))
   let prevPiketId: string | null = null
@@ -710,8 +739,29 @@ export function generateWeeklyScheduleFromHistory(params: {
     const day = days[i]
     const isSatSun = day.dow === 0 || day.dow === 6
     const unitPool = isSatSun ? cafeCrews : allStudioCrews
-    const workingIds = new Set(day.entries.map((e) => e.crewId))
-    const eligible = unitPool.filter((c) => workingIds.has(c.id))
+
+    const shiftByCrew = new Map<string, ShiftKey>()
+    day.entries.forEach((e) => shiftByCrew.set(e.crewId, e.shiftKey))
+
+    // Strict Shift 1 / opening filter (never Shift 2)
+    let eligible: Crew[] = []
+    if (isSatSun) {
+      // Sabtu–Minggu: WAJIB Cafe Shift 1 (fallback Méra Hause Full Time jika solo)
+      eligible = unitPool.filter((c) => shiftByCrew.get(c.id) === 'Cafe Shift 1')
+      if (eligible.length === 0) {
+        eligible = unitPool.filter((c) => shiftByCrew.get(c.id) === 'Méra Hause Full Time')
+      }
+    } else if (day.dow === 5) {
+      // Jumat: Studio Shift 1 (prioritas) atau Weekend Full Time (buka 08.30), dilarang Shift 2
+      eligible = unitPool.filter((c) => shiftByCrew.get(c.id) === 'Weekend Shift 1')
+      if (eligible.length === 0) {
+        eligible = unitPool.filter((c) => shiftByCrew.get(c.id) === 'Weekend Full Time')
+      }
+    } else {
+      // Senin–Kamis: Studio Weekday Full Time (opening)
+      eligible = unitPool.filter((c) => shiftByCrew.get(c.id) === 'Weekday Full Time')
+    }
+
     const candidates = eligible.length > 0 ? eligible : unitPool
 
     if (candidates.length > 0) {
@@ -744,7 +794,7 @@ export function generateWeeklyScheduleFromHistory(params: {
 }
 
 // ── Local Persistence (unified across Studio & Hause per week) ──
-const STORAGE_PREFIX = 'mera_weekly_schedule_v3'
+const STORAGE_PREFIX = 'mera_weekly_schedule_v4'
 
 export function loadSavedSchedule(weekStartISO: string): WeeklySchedule | null {
   try {
@@ -785,10 +835,11 @@ export function formatScheduleForWhatsApp(schedule: WeeklySchedule, crews: Crew[
 
   for (const day of schedule.days) {
     const piketCrew = day.piketCrewId ? crewMap.get(day.piketCrewId) : null
+    const dc = getDresscodeForDow(day.dow)
     const piketTag = piketCrew
-      ? ` · Piket: ${piketCrew.nama} (${day.piketUnit === 'cafe' ? 'Hause' : 'Studio'})`
+      ? ` · Piket: ${piketCrew.nama}`
       : ''
-    lines.push(`*${day.dayName}, ${formatShortDateID(day.dateISO)}*${piketTag}`)
+    lines.push(`*${day.dayName}, ${formatShortDateID(day.dateISO)}* · Dresscode: ${dc.label}${piketTag}`)
 
     if (day.entries.length === 0) {
       lines.push('  • Belum ada jadwal')
