@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react'
-import { Award, Banknote, BookOpen, Calendar, Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Clock3, Coffee, Copy, CreditCard, Delete, Download, ExternalLink, Layers3, LogOut, MessageCircle, Monitor, Moon, Plus, QrCode, Receipt, Send, Settings, Sun, TrendingUp, Users, Wallet, X } from 'lucide-react'
+import { Award, Banknote, BookOpen, Calendar, Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Clock3, Coffee, Copy, CreditCard, Delete, Download, ExternalLink, Layers3, LogOut, MessageCircle, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, QrCode, Receipt, Send, Settings, Sun, TrendingUp, Users, Wallet, X } from 'lucide-react'
 import html2canvas from 'html2canvas'
 import { createPOSClient } from '@mera/supabase'
 const isCafeExpense = (e?: { kategori?: string | null; keterangan?: string | null } | null): boolean => {
@@ -402,6 +402,24 @@ export default function App() {
   const [bookingMemberModalReg, setBookingMemberModalReg] = useState<Registration | null>(null)
   const [showOwnerPinPad, setShowOwnerPinPad] = useState(false)
   const [showCrewAttendanceOverlay, setShowCrewAttendanceOverlay] = useState(false)
+  const [hauseSidebarCollapsed, setHauseSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('mera_hause_sidebar_collapsed') === '1'
+    } catch {
+      return false
+    }
+  })
+  const toggleHauseSidebar = () => {
+    setHauseSidebarCollapsed((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem('mera_hause_sidebar_collapsed', next ? '1' : '0')
+      } catch {
+        // ignore
+      }
+      return next
+    })
+  }
   const [loading, setLoading] = useState(true)
   const [registrations, setRegistrations] = useState<Registration[]>([])
   const [weekRegistrations, setWeekRegistrations] = useState<Registration[]>([])
@@ -1818,69 +1836,125 @@ export default function App() {
       style={{ fontFamily: 'var(--mera-font)' }}
     >
       {/* ─── Modern Left Sidebar (Desktop) ───────────── */}
-      <aside className="pos-sidebar">
+      <aside className={`pos-sidebar${isHauseSubdomain && hauseSidebarCollapsed ? ' is-collapsed' : ''}`}>
+        {/* Floating Edge Collapse Toggle (POS Hause) */}
+        {isHauseSubdomain && (
+          <button
+            type="button"
+            onClick={toggleHauseSidebar}
+            title={hauseSidebarCollapsed ? 'Perluas Sidebar' : 'Ciutkan Sidebar'}
+            aria-label={hauseSidebarCollapsed ? 'Perluas Sidebar' : 'Ciutkan Sidebar'}
+            style={{
+              position: 'absolute',
+              top: 24,
+              right: -13,
+              zIndex: 30,
+              width: 26,
+              height: 26,
+              borderRadius: '50%',
+              border: '1px solid var(--mera-border-strong)',
+              background: 'var(--mera-surface)',
+              color: 'var(--mera-text-secondary)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              boxShadow: '0 4px 12px rgba(0,0,0,0.16)',
+              padding: 0,
+            }}
+          >
+            {hauseSidebarCollapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
+          </button>
+        )}
+
         <div>
           {/* Brand */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 6px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              {isHauseSubdomain ? (
-                <img
-                  src="/mera%20hause%20logo.png"
-                  alt="Méra Hause"
-                  className="hause-logo-img"
-                  style={{ height: 28, width: 'auto', objectFit: 'contain', display: 'block' }}
-                />
-              ) : (
-                <>
-                  <div
-                    style={{
-                      width: 34,
-                      height: 34,
-                      borderRadius: 11,
-                      background: 'linear-gradient(135deg, #622128 0%, #8E2C37 100%)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      boxShadow: '0 6px 16px rgba(98,33,40,0.35)',
-                      flexShrink: 0,
-                    }}
-                  >
-                    <img src="/mera-icon-white.png" alt="Méra" style={{ height: 18, objectFit: 'contain' }} />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 14, fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--mera-text-primary)', lineHeight: 1.15 }}>
-                      Méra OS
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-            <span
-              style={{
-                fontSize: 10,
-                fontWeight: 700,
-                padding: '3px 8px',
-                borderRadius: 999,
-                background: 'var(--mera-accent-light)',
-                color: theme === 'dark' ? '#F5D08A' : '#622128',
-              }}
-            >
-              {role === 'owner' ? 'Owner' : 'Crew'}
-            </span>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: isHauseSubdomain && hauseSidebarCollapsed ? 'center' : 'space-between',
+              padding: isHauseSubdomain && hauseSidebarCollapsed ? '2px 0' : '4px 6px',
+              gap: 6,
+            }}
+          >
+            {isHauseSubdomain && hauseSidebarCollapsed ? (
+              <img
+                src="/app-icon-192.png?v=3"
+                alt="Méra Hause"
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: 10,
+                  objectFit: 'cover',
+                  display: 'block',
+                  boxShadow: '0 4px 12px rgba(0,0,0,0.16)',
+                  flexShrink: 0,
+                }}
+              />
+            ) : (
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                  {isHauseSubdomain ? (
+                    <img
+                      src="/mera%20hause%20logo.png"
+                      alt="Méra Hause"
+                      className="hause-logo-img"
+                      style={{ height: 28, width: 'auto', objectFit: 'contain', display: 'block' }}
+                    />
+                  ) : (
+                    <>
+                      <img
+                        src="/app-icon-192.png?v=3"
+                        alt="Méra OS"
+                        style={{
+                          width: 34,
+                          height: 34,
+                          borderRadius: 10,
+                          objectFit: 'cover',
+                          display: 'block',
+                          boxShadow: '0 4px 12px rgba(0,0,0,0.16)',
+                          flexShrink: 0,
+                        }}
+                      />
+                      <div>
+                        <div style={{ fontSize: 14, fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--mera-text-primary)', lineHeight: 1.15 }}>
+                          Méra OS
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+                <span
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 700,
+                    padding: '3px 8px',
+                    borderRadius: 999,
+                    background: 'var(--mera-accent-light)',
+                    color: theme === 'dark' ? '#F5D08A' : '#622128',
+                  }}
+                >
+                  {role === 'owner' ? 'Owner' : 'Crew'}
+                </span>
+              </>
+            )}
           </div>
 
           {/* Nav Items */}
           <nav className="pos-sidebar-nav">
             {navItems.map((item) => {
               const active = view === item.key
+              const isCollapsed = isHauseSubdomain && hauseSidebarCollapsed
               return (
                 <button
                   key={item.key}
                   className={`pos-sidebar-btn${active ? ' is-active' : ''}`}
                   onClick={() => setView(item.key)}
+                  title={isCollapsed ? item.label : undefined}
                 >
                   <span style={{ display: 'inline-flex', alignItems: 'center' }}>{item.icon}</span>
-                  <span>{item.label}</span>
+                  {!isCollapsed && <span>{item.label}</span>}
                 </button>
               )
             })}
@@ -1888,27 +1962,8 @@ export default function App() {
         </div>
 
         {/* Sidebar Footer: Active Staff + Logout */}
-        <div
-          style={{
-            background: 'var(--mera-surface-raised)',
-            border: '1px solid var(--mera-border)',
-            borderRadius: 14,
-            padding: '10px 12px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 8,
-          }}
-        >
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--mera-text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {activeCrew?.nama || (role === 'owner' ? 'Owner' : 'Crew')}
-            </div>
-            <div style={{ fontSize: 10, color: 'var(--mera-text-tertiary)' }}>
-              {new Date().toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' })}
-            </div>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        {isHauseSubdomain && hauseSidebarCollapsed ? (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
             <button
               type="button"
               onClick={toggleTheme}
@@ -1916,36 +1971,97 @@ export default function App() {
               style={{
                 border: '1px solid var(--mera-border)',
                 borderRadius: 10,
-                background: 'var(--mera-surface)',
+                background: 'var(--mera-surface-raised)',
                 color: 'var(--mera-text-secondary)',
-                padding: 7,
+                width: 38,
+                height: 38,
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 cursor: 'pointer',
               }}
             >
-              {theme === 'dark' ? <Sun size={14} color="#F5D08A" /> : <Moon size={14} color="#622128" />}
+              {theme === 'dark' ? <Sun size={15} color="#F5D08A" /> : <Moon size={15} color="#622128" />}
             </button>
             <button
               onClick={handleLogout}
-              title="Keluar"
+              title={`Keluar (${activeCrew?.nama || (role === 'owner' ? 'Owner' : 'Crew')})`}
               style={{
                 border: '1px solid var(--mera-border)',
                 borderRadius: 10,
-                background: 'var(--mera-surface)',
+                background: 'var(--mera-surface-raised)',
                 color: 'var(--mera-text-secondary)',
-                padding: 7,
+                width: 38,
+                height: 38,
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 cursor: 'pointer',
               }}
             >
-              <LogOut size={14} />
+              <LogOut size={15} />
             </button>
           </div>
-        </div>
+        ) : (
+          <div
+            style={{
+              background: 'var(--mera-surface-raised)',
+              border: '1px solid var(--mera-border)',
+              borderRadius: 14,
+              padding: '10px 12px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+            }}
+          >
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--mera-text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {activeCrew?.nama || (role === 'owner' ? 'Owner' : 'Crew')}
+              </div>
+              <div style={{ fontSize: 10, color: 'var(--mera-text-tertiary)' }}>
+                {new Date().toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' })}
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                title={theme === 'dark' ? 'Ganti ke Light Mode' : 'Ganti ke Dark Mode'}
+                style={{
+                  border: '1px solid var(--mera-border)',
+                  borderRadius: 10,
+                  background: 'var(--mera-surface)',
+                  color: 'var(--mera-text-secondary)',
+                  padding: 7,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                }}
+              >
+                {theme === 'dark' ? <Sun size={14} color="#F5D08A" /> : <Moon size={14} color="#622128" />}
+              </button>
+              <button
+                onClick={handleLogout}
+                title="Keluar"
+                style={{
+                  border: '1px solid var(--mera-border)',
+                  borderRadius: 10,
+                  background: 'var(--mera-surface)',
+                  color: 'var(--mera-text-secondary)',
+                  padding: 7,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                }}
+              >
+                <LogOut size={14} />
+              </button>
+            </div>
+          </div>
+        )}
       </aside>
 
       {/* ─── Main Workspace (Floating Top Bar + Content) ─── */}

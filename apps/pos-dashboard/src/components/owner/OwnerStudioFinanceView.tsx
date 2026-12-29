@@ -20,6 +20,8 @@ import {
   fmtWibShortDate,
   fmtWibTime,
   getOwnerDateRange,
+  getStudioCycleRange,
+  getWibToday,
   isCafeExpenseRow,
   toWibDateKey,
   type OwnerPeriodKey,
@@ -38,8 +40,10 @@ const STUDIO_EXPENSE_CATEGORIES = [
 ] as const
 
 export const OwnerStudioFinanceView: React.FC = () => {
-  const [source, setSource] = useState<'sheet' | 'pos'>('sheet')
-  const [period, setPeriod] = useState<OwnerPeriodKey>('today')
+  const [source, setSource] = useState<'pos' | 'sheet'>('pos')
+  const [period, setPeriod] = useState<OwnerPeriodKey>('month')
+  const [customStart, setCustomStart] = useState<string>(() => getWibToday())
+  const [customEnd, setCustomEnd] = useState<string>(() => getWibToday())
   const [loading, setLoading] = useState(true)
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [expenses, setExpenses] = useState<Expense[]>([])
@@ -47,14 +51,21 @@ export const OwnerStudioFinanceView: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('')
   const [toast, setToast] = useState<string | null>(null)
 
-  // Live Google Sheet state
+  // Live Google Sheet state (used for backfill of days not yet in DB + optional Arsip Sheet tab)
   const [sheetData, setSheetData] = useState<StudioSheetFinanceData | null>(null)
   const [sheetLoading, setSheetLoading] = useState(true)
   const [sheetError, setSheetError] = useState<string | null>(null)
   const [expandedDate, setExpandedDate] = useState<string | null>(null)
+  const [expandedBackfillDate, setExpandedBackfillDate] = useState<string | null>(null)
 
-  const range = useMemo(() => getOwnerDateRange(period), [period])
-  const cycleRange = useMemo(() => getOwnerDateRange('cycle'), [])
+  const range = useMemo(
+    () =>
+      period === 'month' || period === 'cycle'
+        ? getStudioCycleRange()
+        : getOwnerDateRange(period, customStart, customEnd),
+    [period, customStart, customEnd]
+  )
+  const cycleRange = useMemo(() => getStudioCycleRange(), [])
 
   const showToast = (msg: string) => {
     setToast(msg)
@@ -122,12 +133,33 @@ export const OwnerStudioFinanceView: React.FC = () => {
   }, [loadPosFinance])
 
   const summary = useMemo(() => {
-    const omset = transactions.reduce((s, t) => s + Number(t.total_amount || 0), 0)
-    const cash = transactions
+    const dbOmset = transactions.reduce((s, t) => s + Number(t.total_amount || 0), 0)
+    const dbCash = transactions
       .filter((t) => t.payment_method === 'CASH')
       .reduce((s, t) => s + Number(t.total_amount || 0), 0)
-    const nonCash = omset - cash
+    const dbNonCash = dbOmset - dbCash
     const totalDiscount = transactions.reduce((s, t) => s + Number(t.discount_amount || 0), 0)
+
+    // Backfill sales from spreadsheet for dates within the selected range that are not yet in DB
+    const dbDates = new Set(transactions.map((t) => toWibDateKey(t.created_at)).filter(Boolean))
+    const missingSheetDays = (sheetData?.dailyRows || []).filter(
+      (d) =>
+        Boolean(d.isoDate) &&
+        d.isoDate >= range.startDate &&
+        d.isoDate <= range.endDate &&
+        !dbDates.has(d.isoDate) &&
+        d.omset > 0
+    )
+    const sheetBackfillOmset = missingSheetDays.reduce((s, d) => s + Number(d.omset || 0), 0)
+    const sheetBackfillCash = missingSheetDays.reduce((s, d) => s + Number(d.cash || 0), 0)
+    const sheetBackfillQris = missingSheetDays.reduce((s, d) => s + Number(d.qris || 0), 0)
+    const sheetBackfillSessions = missingSheetDays.reduce((s, d) => s + d.sessions.length, 0)
+
+    const omset = dbOmset + sheetBackfillOmset
+    const cash = dbCash + sheetBackfillCash
+    const nonCash = dbNonCash + sheetBackfillQris
+    const totalSessions = transactions.length + sheetBackfillSessions
+
     const expenseTotal = expenses.reduce((s, e) => s + Number(e.jumlah || 0), 0)
     const expenseCash = expenses
       .filter((e) => (e.metode_bayar || 'CASH').toUpperCase() === 'CASH')
@@ -142,6 +174,15 @@ export const OwnerStudioFinanceView: React.FC = () => {
     })
 
     return {
+      dbOmset,
+      dbCash,
+      dbNonCash,
+      missingSheetDays,
+      sheetBackfillOmset,
+      sheetBackfillCash,
+      sheetBackfillQris,
+      sheetBackfillSessions,
+      totalSessions,
       omset,
       cash,
       nonCash,
@@ -152,7 +193,7 @@ export const OwnerStudioFinanceView: React.FC = () => {
       expenseByCategory,
       netProfit: omset - expenseTotal,
     }
-  }, [transactions, expenses])
+  }, [transactions, expenses, sheetData, range.startDate, range.endDate])
 
   const filteredTx = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -185,12 +226,18 @@ export const OwnerStudioFinanceView: React.FC = () => {
       `*LAPORAN FINANCE — MÉRA SELFSTUDIO*`,
       `Periode: ${range.label} (${range.startDate} s/d ${range.endDate})`,
       '',
-      `Omzet: *${fmtRp(summary.omset)}* (${transactions.length} sesi)`,
+      `Omzet Total: *${fmtRp(summary.omset)}* (${summary.totalSessions} sesi)`,
+      ...(summary.sheetBackfillOmset > 0
+        ? [
+            `  ↳ Data Real DB: ${fmtRp(summary.dbOmset)} (${transactions.length} sesi)`,
+            `  ↳ Tambahan Sheet (belum di DB): ${fmtRp(summary.sheetBackfillOmset)} (${summary.missingSheetDays.length} hari / ${summary.sheetBackfillSessions} sesi)`,
+          ]
+        : []),
       `• Cash: ${fmtRp(summary.cash)}`,
       `• QRIS / Transfer: ${fmtRp(summary.nonCash)}`,
       `• Diskon: ${fmtRp(summary.totalDiscount)}`,
       '',
-      `Pengeluaran Studio: ${fmtRp(summary.expenseTotal)}`,
+      `Pengeluaran Studio (DB): ${fmtRp(summary.expenseTotal)}`,
       `Sisa Cash: ${fmtRp(summary.sisaUangCash)}`,
       `*Net Profit (Omzet - Expenses): ${fmtRp(summary.netProfit)}*`,
     ].join('\n')
@@ -223,20 +270,9 @@ export const OwnerStudioFinanceView: React.FC = () => {
         </div>
       )}
 
-      {/* Source Switcher: Live Google Sheet vs POS Supabase (identical to CafeFinanceView) */}
+      {/* Source Switcher: Data Real DB (+ Sheet Backfill) as Primary vs Arsip Sheet */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
         <div style={{ display: 'flex', gap: '4px', background: 'var(--hause-surface-soft)', padding: '3px', borderRadius: '10px', border: '1px solid var(--hause-border)' }}>
-          <button
-            type="button"
-            onClick={() => setSource('sheet')}
-            style={{
-              display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 13px', borderRadius: '8px', border: 'none', cursor: 'pointer', fontSize: '12.5px', fontWeight: 700,
-              background: source === 'sheet' ? 'var(--hause-maroon)' : 'transparent',
-              color: source === 'sheet' ? '#fff' : 'var(--hause-ink-muted)',
-            }}
-          >
-            <FileSpreadsheet size={14} /> Live Sheet
-          </button>
           <button
             type="button"
             onClick={() => setSource('pos')}
@@ -246,18 +282,32 @@ export const OwnerStudioFinanceView: React.FC = () => {
               color: source === 'pos' ? '#fff' : 'var(--hause-ink-muted)',
             }}
           >
-            <TrendingUp size={14} /> POS Live
+            <TrendingUp size={14} /> Data Real DB
+          </button>
+          <button
+            type="button"
+            onClick={() => setSource('sheet')}
+            style={{
+              display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 13px', borderRadius: '8px', border: 'none', cursor: 'pointer', fontSize: '12.5px', fontWeight: 700,
+              background: source === 'sheet' ? 'var(--hause-maroon)' : 'transparent',
+              color: source === 'sheet' ? '#fff' : 'var(--hause-ink-muted)',
+            }}
+          >
+            <FileSpreadsheet size={14} /> Arsip Sheet
           </button>
         </div>
 
         <button
           type="button"
-          onClick={source === 'sheet' ? loadSheet : loadPosFinance}
+          onClick={() => {
+            void loadPosFinance()
+            void loadSheet()
+          }}
           className="hause-icon-pill"
           title="Refresh data"
         >
           <RefreshCw size={13} />
-          {source === 'sheet' && sheetData?.fetchedAt && (
+          {sheetData?.fetchedAt && (
             <span style={{ fontSize: '11px' }}>{sheetData.fetchedAt}</span>
           )}
         </button>
@@ -466,10 +516,10 @@ export const OwnerStudioFinanceView: React.FC = () => {
           <div className="hause-cat-strip">
             {(
               [
-                { key: 'today', label: 'Hari Ini' },
-                { key: '7d', label: '7 Hari' },
-                { key: 'cycle', label: 'Siklus 26–25' },
-                { key: 'month', label: 'Bulan Ini' },
+                { key: 'today', label: 'Hari ini' },
+                { key: 'yesterday', label: 'Kemarin' },
+                { key: 'month', label: 'Bulan ini' },
+                { key: 'custom', label: 'Rentang' },
               ] as const
             ).map((p) => (
               <button
@@ -482,6 +532,42 @@ export const OwnerStudioFinanceView: React.FC = () => {
               </button>
             ))}
           </div>
+
+          {period === 'custom' && (
+            <div
+              className="hause-card"
+              style={{
+                padding: '10px 12px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--hause-ink-muted)' }}>
+                Rentang:
+              </span>
+              <input
+                type="date"
+                className="hause-input"
+                style={{ width: 'auto', padding: '6px 9px', fontSize: '12px' }}
+                value={customStart}
+                onChange={(e) => {
+                  if (e.target.value) setCustomStart(e.target.value)
+                }}
+              />
+              <span style={{ fontSize: '11.5px', color: 'var(--hause-ink-soft)' }}>s/d</span>
+              <input
+                type="date"
+                className="hause-input"
+                style={{ width: 'auto', padding: '6px 9px', fontSize: '12px' }}
+                value={customEnd}
+                onChange={(e) => {
+                  if (e.target.value) setCustomEnd(e.target.value)
+                }}
+              />
+            </div>
+          )}
 
           {loading ? (
             <div style={{ textAlign: 'center', padding: '44px', color: 'var(--hause-ink-soft)', fontSize: '13px' }}>
@@ -500,16 +586,24 @@ export const OwnerStudioFinanceView: React.FC = () => {
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: '11.5px', opacity: 0.78, fontWeight: 600 }}>Omzet Studio · {range.label}</span>
+                  <span style={{ fontSize: '11.5px', opacity: 0.78, fontWeight: 600 }}>
+                    Omzet Studio · {range.label}
+                  </span>
                   <span style={{ fontSize: '11px', padding: '2px 8px', borderRadius: '999px', background: 'rgba(255,255,255,0.14)', fontWeight: 700 }}>
-                    {transactions.length} sesi
+                    {summary.totalSessions} sesi
                   </span>
                 </div>
                 <div style={{ fontSize: '28px', fontWeight: 800, marginTop: '4px' }} className="hause-num">
                   {fmtRp(summary.omset)}
                 </div>
+                {summary.sheetBackfillOmset > 0 && (
+                  <div style={{ fontSize: '11px', opacity: 0.85, marginTop: '4px', display: 'flex', gap: '10px', flexWrap: 'wrap' }} className="hause-num">
+                    <span>DB Real: <strong>{fmtRp(summary.dbOmset)}</strong> ({transactions.length} sesi)</span>
+                    <span>+ Sheet (belum di DB): <strong style={{ color: '#FDE68A' }}>{fmtRp(summary.sheetBackfillOmset)}</strong> ({summary.missingSheetDays.length} hari)</span>
+                  </div>
+                )}
                 <div style={{ display: 'flex', gap: '14px', marginTop: '10px', paddingTop: '10px', borderTop: '1px solid rgba(255,255,255,0.14)', fontSize: '12px', flexWrap: 'wrap' }} className="hause-num">
-                  <span>Expenses: <strong style={{ color: '#FCA5A5' }}>{fmtRp(summary.expenseTotal)}</strong></span>
+                  <span>Expenses (DB): <strong style={{ color: '#FCA5A5' }}>{fmtRp(summary.expenseTotal)}</strong></span>
                   <span>Net: <strong style={{ color: '#86EFAC' }}>{fmtRp(summary.netProfit)}</strong></span>
                 </div>
               </div>
@@ -560,6 +654,65 @@ export const OwnerStudioFinanceView: React.FC = () => {
                   </div>
                 ))}
               </div>
+
+              {/* Penjualan Tambahan dari Spreadsheet (Hari yang belum masuk DB di periode ini) */}
+              {summary.missingSheetDays.length > 0 && (
+                <div className="hause-card" style={{ padding: '13px 14px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '12.5px', fontWeight: 800, color: 'var(--hause-ink)', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                      <FileSpreadsheet size={13} color="var(--hause-price)" /> Penjualan Tambahan dari Sheet (Belum di DB)
+                    </span>
+                    <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--hause-price)' }} className="hause-num">
+                      +{fmtRp(summary.sheetBackfillOmset)} ({summary.missingSheetDays.length} hari)
+                    </span>
+                  </div>
+                  {summary.missingSheetDays.map((d) => {
+                    const open = expandedBackfillDate === d.dateStr
+                    return (
+                      <div key={d.dateStr} style={{ borderTop: '1px solid var(--hause-border)', paddingTop: '7px' }}>
+                        <button
+                          type="button"
+                          onClick={() => setExpandedBackfillDate(open ? null : d.dateStr)}
+                          style={{
+                            width: '100%', border: 'none', background: 'transparent', padding: '2px 0',
+                            display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', textAlign: 'left',
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--hause-ink)' }}>
+                              {d.dayName}, {d.dateLabel}
+                            </div>
+                            <div style={{ fontSize: '11px', color: 'var(--hause-ink-soft)' }} className="hause-num">
+                              {d.sessions.length} sesi · Cash {fmtRp(d.cash)} · QRIS {fmtRp(d.qris)}
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <span style={{ fontSize: '13px', fontWeight: 800, color: 'var(--hause-price)' }} className="hause-num">
+                              {fmtRp(d.omset)}
+                            </span>
+                            {open ? <ChevronUp size={14} color="var(--hause-ink-soft)" /> : <ChevronDown size={14} color="var(--hause-ink-soft)" />}
+                          </div>
+                        </button>
+                        {open && (
+                          <div style={{ marginTop: '7px', padding: '9px', borderRadius: '9px', background: 'var(--hause-surface-soft)', display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                            {d.sessions.map((s, idx) => (
+                              <div key={`${d.dateStr}-bf-${idx}`} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', gap: '8px' }}>
+                                <span style={{ color: 'var(--hause-ink)' }}>
+                                  <strong>{s.name}</strong>{' '}
+                                  <span style={{ fontSize: '10.5px', color: 'var(--hause-ink-soft)' }}>({s.packageName})</span>
+                                </span>
+                                <strong style={{ color: 'var(--hause-price)', whiteSpace: 'nowrap' }} className="hause-num">
+                                  {fmtRp(s.totalAmount)}
+                                </strong>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
 
               {/* Studio Transactions List */}
               <div className="hause-card" style={{ padding: '13px 14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>

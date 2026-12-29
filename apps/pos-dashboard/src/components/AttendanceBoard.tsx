@@ -1,10 +1,23 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createPOSClient } from '@mera/supabase'
 const supabase = createPOSClient()
-import { Clock, RefreshCw, CheckCircle2, Circle, AlertTriangle, Camera, XCircle, ArrowLeft, LogIn } from 'lucide-react'
+import { Clock, RefreshCw, CheckCircle2, Circle, AlertTriangle, Camera, XCircle, ArrowLeft, LogIn, MapPin, Image as ImageIcon, ClipboardCheck, ZoomIn, X, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
 import type { Crew, Attendance } from '@mera/supabase'
 import WeeklySchedulePanel from './WeeklySchedulePanel'
-import { calcHauseFlatBonus, fetchCrewRulesFromDb, getShiftBaseRate, loadCrewRules } from './owner/crewRulesConfig'
+import {
+    PIKET_CHECKLIST_ITEMS,
+    fetchPiketChecklistFromDb,
+    getItemPhotos,
+    type PiketChecklistRecord,
+} from './PiketChecklistModal'
+import {
+    calcDistanceMeters,
+    calcHauseFlatBonus,
+    fetchCrewRulesFromDb,
+    formatDistanceLabel,
+    getShiftBaseRate,
+    loadCrewRules,
+} from './owner/crewRulesConfig'
 import {
     addDaysISO,
     generateWeeklyScheduleFromHistory,
@@ -174,7 +187,7 @@ function useCamera() {
         setReady(false)
     }, [])
 
-    const capture = useCallback((meta?: { crewName?: string; type?: string; shift?: string }): string | null => {
+    const capture = useCallback((meta?: { crewName?: string; type?: string; shift?: string; gpsLabel?: string }): string | null => {
         const video = videoRef.current
         if (!video) return null
         const canvas = document.createElement('canvas')
@@ -232,7 +245,8 @@ function useCamera() {
             ctx.fillStyle = '#F5D0A9' // Warm gold accent
             const actionLabel = meta?.type || 'Presensi'
             const shiftLabel = meta?.shift ? ` • ${meta.shift}` : ''
-            ctx.fillText(`👤 ${meta?.crewName || 'Kru'} [${actionLabel}]${shiftLabel} • Méra OS`, leftMargin, h - bottomMargin)
+            const gpsSuffix = meta?.gpsLabel ? ` • 📍 ${meta.gpsLabel}` : ''
+            ctx.fillText(`👤 ${meta?.crewName || 'Kru'} [${actionLabel}]${shiftLabel}${gpsSuffix} • Méra OS`, leftMargin, h - bottomMargin)
         }
 
         // Clean up shadow
@@ -332,18 +346,237 @@ async function uploadToDriveBackground(base64: string, filename: string, metadat
     }
 }
 
+// ── GPS Geofence Hook (Radius default 1 km / 1000 m) ─────────
+interface AttendanceGpsState {
+    status: 'disabled' | 'bypass' | 'unconfigured' | 'checking' | 'ok' | 'too_far' | 'error'
+    distanceMeters: number | null
+    maxRadiusMeters: number
+    accuracyMeters: number | null
+    locationName: string
+    errorMsg: string | null
+    canAttend: boolean
+    retry: () => void
+}
+
+function useAttendanceGps(bypass: boolean): AttendanceGpsState {
+    const rules = loadCrewRules()
+    const maxRadiusMeters = Math.max(50, rules.gpsMaxRadiusMeters || 1000)
+    const locationName = rules.gpsLocationName || 'Méra SelfStudio & Méra Hause'
+    const targetLat = rules.gpsLatitude
+    const targetLng = rules.gpsLongitude
+    const gpsEnabled = rules.gpsEnabled
+
+    const [status, setStatus] = useState<AttendanceGpsState['status']>(() => {
+        if (!gpsEnabled) return 'disabled'
+        if (bypass) return 'bypass'
+        if (targetLat === null || targetLng === null) return 'unconfigured'
+        return 'checking'
+    })
+    const [distanceMeters, setDistanceMeters] = useState<number | null>(null)
+    const [accuracyMeters, setAccuracyMeters] = useState<number | null>(null)
+    const [errorMsg, setErrorMsg] = useState<string | null>(null)
+
+    const checkLocation = useCallback(() => {
+        if (!gpsEnabled) {
+            setStatus('disabled')
+            setErrorMsg(null)
+            return
+        }
+        if (bypass) {
+            setStatus('bypass')
+            setErrorMsg(null)
+            return
+        }
+        if (targetLat === null || targetLng === null) {
+            setStatus('unconfigured')
+            setErrorMsg('Koordinat lokasi studio belum diatur di Owner Dashboard → Crew → Aturan.')
+            return
+        }
+        if (typeof navigator === 'undefined' || !navigator.geolocation) {
+            setStatus('error')
+            setErrorMsg('Browser/perangkat ini tidak mendukung GPS Geolocation.')
+            return
+        }
+
+        setStatus('checking')
+        setErrorMsg(null)
+
+        navigator.geolocation.getCurrentPosition(
+            (pos) => {
+                const dist = calcDistanceMeters(
+                    pos.coords.latitude,
+                    pos.coords.longitude,
+                    targetLat,
+                    targetLng
+                )
+                setDistanceMeters(dist)
+                setAccuracyMeters(Math.round(pos.coords.accuracy || 0))
+                if (dist <= maxRadiusMeters) {
+                    setStatus('ok')
+                    setErrorMsg(null)
+                } else {
+                    setStatus('too_far')
+                    setErrorMsg(
+                        `Jarak kamu ${formatDistanceLabel(dist)} dari ${locationName} (maksimal ${formatDistanceLabel(maxRadiusMeters)} untuk bisa absen).`
+                    )
+                }
+            },
+            (err) => {
+                setStatus('error')
+                if (err.code === 1) {
+                    setErrorMsg('Izin lokasi GPS ditolak. Aktifkan izin lokasi di browser/HP lalu klik Cek Ulang.')
+                } else if (err.code === 2) {
+                    setErrorMsg('Sinyal GPS tidak tersedia. Pastikan GPS/Location aktif di perangkat.')
+                } else {
+                    setErrorMsg('Waktu pencarian GPS habis. Coba klik Cek Ulang.')
+                }
+            },
+            { enableHighAccuracy: true, timeout: 15_000, maximumAge: 20_000 }
+        )
+    }, [gpsEnabled, bypass, targetLat, targetLng, maxRadiusMeters, locationName])
+
+    useEffect(() => {
+        checkLocation()
+    }, [checkLocation])
+
+    const canAttend =
+        status === 'disabled' ||
+        status === 'bypass' ||
+        status === 'unconfigured' ||
+        status === 'ok'
+
+    return {
+        status,
+        distanceMeters,
+        maxRadiusMeters,
+        accuracyMeters,
+        locationName,
+        errorMsg,
+        canAttend,
+        retry: checkLocation,
+    }
+}
+
+function GpsStatusBanner({ gps }: { gps: AttendanceGpsState }) {
+    if (gps.status === 'disabled') return null
+
+    const isOk = gps.status === 'ok' || gps.status === 'bypass'
+    const isWarn = gps.status === 'checking' || gps.status === 'unconfigured'
+    const isErr = gps.status === 'too_far' || gps.status === 'error'
+
+    const bg = isOk
+        ? 'rgba(16, 185, 129, 0.12)'
+        : isWarn
+        ? 'rgba(245, 158, 11, 0.12)'
+        : 'rgba(239, 68, 68, 0.12)'
+    const border = isOk
+        ? 'rgba(16, 185, 129, 0.34)'
+        : isWarn
+        ? 'rgba(245, 158, 11, 0.34)'
+        : 'rgba(239, 68, 68, 0.38)'
+    const color = isOk ? '#10B981' : isWarn ? '#D97706' : '#EF4444'
+
+    return (
+        <div
+            style={{
+                padding: '9px 12px',
+                borderRadius: 'var(--mera-radius-md)',
+                marginBottom: 14,
+                background: bg,
+                border: `1px solid ${border}`,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+            }}
+        >
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 7, minWidth: 0 }}>
+                <MapPin size={15} color={color} style={{ flexShrink: 0, marginTop: 1 }} />
+                <div style={{ fontSize: 11.5, lineHeight: 1.4, color: 'var(--mera-text-primary)' }}>
+                    {gps.status === 'bypass' && (
+                        <span style={{ fontWeight: 700, color }}>
+                            Mode Owner — validasi GPS radius {formatDistanceLabel(gps.maxRadiusMeters)} dilewati
+                        </span>
+                    )}
+                    {gps.status === 'checking' && (
+                        <span style={{ fontWeight: 700, color }}>
+                            Mendeteksi lokasi GPS (radius maks {formatDistanceLabel(gps.maxRadiusMeters)})…
+                        </span>
+                    )}
+                    {gps.status === 'ok' && (
+                        <>
+                            <div style={{ fontWeight: 700, color }}>
+                                Lokasi terverifikasi ({formatDistanceLabel(gps.distanceMeters ?? 0)})
+                            </div>
+                            <div style={{ fontSize: 10.5, color: 'var(--mera-text-secondary)' }}>
+                                Dalam radius {formatDistanceLabel(gps.maxRadiusMeters)} dari {gps.locationName}
+                            </div>
+                        </>
+                    )}
+                    {gps.status === 'unconfigured' && (
+                        <>
+                            <div style={{ fontWeight: 700, color }}>Titik GPS lokasi belum diatur</div>
+                            <div style={{ fontSize: 10.5, color: 'var(--mera-text-secondary)' }}>
+                                Atur koordinat di Owner Dashboard → Crew → Aturan agar validasi {formatDistanceLabel(gps.maxRadiusMeters)} aktif.
+                            </div>
+                        </>
+                    )}
+                    {isErr && (
+                        <>
+                            <div style={{ fontWeight: 700, color }}>
+                                {gps.status === 'too_far' ? 'Di luar radius absen' : 'GPS gagal dideteksi'}
+                            </div>
+                            <div style={{ fontSize: 10.5, color: 'var(--mera-text-secondary)' }}>
+                                {gps.errorMsg}
+                            </div>
+                        </>
+                    )}
+                </div>
+            </div>
+
+            {gps.status !== 'bypass' && gps.status !== 'unconfigured' && (
+                <button
+                    type="button"
+                    onClick={gps.retry}
+                    disabled={gps.status === 'checking'}
+                    style={{
+                        padding: '5px 9px',
+                        borderRadius: 8,
+                        border: '1px solid var(--mera-border-strong)',
+                        background: 'var(--mera-surface)',
+                        color: 'var(--mera-text-primary)',
+                        fontSize: 11,
+                        fontWeight: 700,
+                        cursor: gps.status === 'checking' ? 'wait' : 'pointer',
+                        whiteSpace: 'nowrap',
+                        flexShrink: 0,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                    }}
+                >
+                    <RefreshCw size={11} />
+                    Cek Ulang
+                </button>
+            )}
+        </div>
+    )
+}
+
 // ── Main Component ────────────────────────────────────────────
 export default function AttendanceBoard({
     onLogout,
     onClockIn,
     scope = 'all',
     defaultTeamFilter = 'all',
+    isOwnerView = false,
 }: {
     onLogout?: () => void
     onClockIn?: (crewId: string) => void
     scope?: 'all' | 'studio' | 'cafe'
     defaultTeamFilter?: 'all' | 'studio' | 'cafe' | 'intern'
     hideTeamControls?: boolean
+    isOwnerView?: boolean
 } = {}) {
     const [crew, setCrew] = useState<Crew[]>([])
     const [attendance, setAttendance] = useState<Attendance[]>([])
@@ -354,6 +587,15 @@ export default function AttendanceBoard({
     // Modal states
     const [clockInTarget, setClockInTarget] = useState<Crew | null>(null)
     const [clockOutTarget, setClockOutTarget] = useState<{ crew: Crew; att: Attendance } | null>(null)
+
+    // Owner-only photo gallery & lightbox state
+    const [ownerLightbox, setOwnerLightbox] = useState<{ url: string; title: string; subtitle?: string } | null>(null)
+    const [ownerGalleryTab, setOwnerGalleryTab] = useState<'absen' | 'piket'>('absen')
+    const [ownerGalleryDate, setOwnerGalleryDate] = useState<string>(() => todayISO())
+    const [ownerGalleryAtt, setOwnerGalleryAtt] = useState<Attendance[]>([])
+    const [ownerGalleryLoading, setOwnerGalleryLoading] = useState(false)
+    const [ownerPiketRecord, setOwnerPiketRecord] = useState<PiketChecklistRecord>({})
+    const [ownerPiketLoading, setOwnerPiketLoading] = useState(false)
 
 
     // Live clock
@@ -467,6 +709,41 @@ export default function AttendanceBoard({
         })
 
     const wibClock = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false }).replace(/\./g, ':')
+
+    // Load Attendance & Piket Photos for the selected date (visible for both Owner & Crew)
+    const loadOwnerPhotosForDate = useCallback(async (dateStr: string) => {
+        setOwnerGalleryLoading(true)
+        setOwnerPiketLoading(true)
+        try {
+            const isoStart = wibDayToISOStart(dateStr)
+            const isoEnd = wibDayToISOEnd(dateStr)
+            const [attRes, piketRec] = await Promise.all([
+                (supabase.from('attendance') as any)
+                    .select('*')
+                    .gte('clock_in', isoStart)
+                    .lte('clock_in', isoEnd)
+                    .order('clock_in', { ascending: false }),
+                fetchPiketChecklistFromDb(dateStr),
+            ])
+            setOwnerGalleryAtt((attRes.data ?? []) as Attendance[])
+            setOwnerPiketRecord(piketRec)
+        } catch (err) {
+            console.error('[AttendancePhotos] Gagal memuat foto absen/piket:', err)
+        } finally {
+            setOwnerGalleryLoading(false)
+            setOwnerPiketLoading(false)
+        }
+    }, [])
+
+    useEffect(() => {
+        void loadOwnerPhotosForDate(ownerGalleryDate)
+    }, [ownerGalleryDate, loadOwnerPhotosForDate])
+
+    const crewNameById = useMemo(() => {
+        const m = new Map<string, Crew>()
+        crew.forEach(c => m.set(c.id, c))
+        return m
+    }, [crew])
 
     // Derive today's planned shift per crew (unified Studio + Hause schedule)
     const todayScheduleByCrew = useMemo(() => {
@@ -669,6 +946,134 @@ export default function AttendanceBoard({
                                 )
                             })()}
 
+                            {/* Attendance Photo Thumbnails on Crew Card */}
+                            {(() => {
+                                const attForPhoto = activeAtt ?? doneAtt
+                                if (!attForPhoto) return null
+                                const hasIn = Boolean(attForPhoto.photo_in_url)
+                                const hasOut = Boolean(attForPhoto.photo_out_url)
+                                if (!hasIn && !hasOut) return null
+                                return (
+                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                                        {hasIn ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => setOwnerLightbox({
+                                                    url: attForPhoto.photo_in_url!,
+                                                    title: `Foto Masuk — ${c.nama}`,
+                                                    subtitle: `${fmtTime(attForPhoto.clock_in)} WIB · ${attForPhoto.shift_type}`,
+                                                })}
+                                                style={{
+                                                    position: 'relative',
+                                                    padding: 0,
+                                                    border: '1px solid var(--mera-border-strong)',
+                                                    borderRadius: 10,
+                                                    overflow: 'hidden',
+                                                    aspectRatio: '4/3',
+                                                    cursor: 'pointer',
+                                                    background: '#000',
+                                                }}
+                                                title="Perbesar foto masuk"
+                                            >
+                                                <img
+                                                    src={attForPhoto.photo_in_url!}
+                                                    alt={`Masuk ${c.nama}`}
+                                                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                                                />
+                                                <span
+                                                    style={{
+                                                        position: 'absolute',
+                                                        left: 5,
+                                                        bottom: 5,
+                                                        fontSize: 9.5,
+                                                        fontWeight: 700,
+                                                        padding: '2px 6px',
+                                                        borderRadius: 6,
+                                                        background: 'rgba(0,0,0,0.72)',
+                                                        color: '#FFF',
+                                                    }}
+                                                >
+                                                    In · {fmtTime(attForPhoto.clock_in)}
+                                                </span>
+                                            </button>
+                                        ) : (
+                                            <div
+                                                style={{
+                                                    border: '1px dashed var(--mera-border)',
+                                                    borderRadius: 10,
+                                                    aspectRatio: '4/3',
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                    fontSize: 10,
+                                                    color: 'var(--mera-text-tertiary)',
+                                                }}
+                                            >
+                                                No Foto In
+                                            </div>
+                                        )}
+
+                                        {hasOut ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => setOwnerLightbox({
+                                                    url: attForPhoto.photo_out_url!,
+                                                    title: `Foto Pulang — ${c.nama}`,
+                                                    subtitle: `${fmtTime(attForPhoto.clock_out)} WIB · ${attForPhoto.shift_type}`,
+                                                })}
+                                                style={{
+                                                    position: 'relative',
+                                                    padding: 0,
+                                                    border: '1px solid var(--mera-border-strong)',
+                                                    borderRadius: 10,
+                                                    overflow: 'hidden',
+                                                    aspectRatio: '4/3',
+                                                    cursor: 'pointer',
+                                                    background: '#000',
+                                                }}
+                                                title="Perbesar foto pulang"
+                                            >
+                                                <img
+                                                    src={attForPhoto.photo_out_url!}
+                                                    alt={`Pulang ${c.nama}`}
+                                                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                                                />
+                                                <span
+                                                    style={{
+                                                        position: 'absolute',
+                                                        left: 5,
+                                                        bottom: 5,
+                                                        fontSize: 9.5,
+                                                        fontWeight: 700,
+                                                        padding: '2px 6px',
+                                                        borderRadius: 6,
+                                                        background: 'rgba(0,0,0,0.72)',
+                                                        color: '#FFF',
+                                                    }}
+                                                >
+                                                    Out · {fmtTime(attForPhoto.clock_out)}
+                                                </span>
+                                            </button>
+                                        ) : (
+                                            <div
+                                                style={{
+                                                    border: '1px dashed var(--mera-border)',
+                                                    borderRadius: 10,
+                                                    aspectRatio: '4/3',
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                    fontSize: 10,
+                                                    color: 'var(--mera-text-tertiary)',
+                                                }}
+                                            >
+                                                {attForPhoto.clock_out ? 'No Foto Out' : 'Belum Pulang'}
+                                            </div>
+                                        )}
+                                    </div>
+                                )
+                            })()}
+
                             {/* Action Buttons */}
                             {isWorking && activeAtt ? (
                                 <div style={{ display: 'flex', gap: 7 }}>
@@ -746,6 +1151,386 @@ export default function AttendanceBoard({
                 })}
             </div>
 
+            {/* ── Galeri Foto Absen & Foto Piket ── */}
+            {(() => {
+                const absenPhotos = ownerGalleryAtt
+                    .filter(a => !(a.shift_type || '').trim().toLowerCase().startsWith('fee '))
+                    .flatMap(a => {
+                        const c = crewNameById.get(a.crew_id)
+                        const crewName = c?.nama || 'Kru'
+                        const items: Array<{ key: string; url: string; crewName: string; kind: 'Masuk' | 'Pulang'; time: string; shift: string; lateMin: number }> = []
+                        if (a.photo_in_url) {
+                            items.push({
+                                key: `${a.id}-in`,
+                                url: a.photo_in_url,
+                                crewName,
+                                kind: 'Masuk',
+                                time: fmtTime(a.clock_in),
+                                shift: a.shift_type,
+                                lateMin: a.late_minutes || 0,
+                            })
+                        }
+                        if (a.photo_out_url) {
+                            items.push({
+                                key: `${a.id}-out`,
+                                url: a.photo_out_url,
+                                crewName,
+                                kind: 'Pulang',
+                                time: fmtTime(a.clock_out),
+                                shift: a.shift_type,
+                                lateMin: 0,
+                            })
+                        }
+                        return items
+                    })
+
+                const piketDoneCount = PIKET_CHECKLIST_ITEMS.filter(i => ownerPiketRecord[i.id]?.checked).length
+                const piketPhotoTotal = PIKET_CHECKLIST_ITEMS.reduce(
+                    (sum, i) => sum + getItemPhotos(ownerPiketRecord[i.id]).length,
+                    0
+                )
+
+                return (
+                    <div
+                        style={{
+                            background: 'var(--mera-surface)',
+                            border: '1px solid var(--mera-border)',
+                            borderRadius: 16,
+                            padding: 16,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 14,
+                        }}
+                    >
+                        {/* Header & Date Controls */}
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                <div
+                                    style={{
+                                        width: 32,
+                                        height: 32,
+                                        borderRadius: 9,
+                                        background: 'var(--mera-accent-light)',
+                                        color: 'var(--mera-accent-bright)',
+                                        display: 'grid',
+                                        placeItems: 'center',
+                                    }}
+                                >
+                                    <ImageIcon size={16} />
+                                </div>
+                                <div>
+                                    <div style={{ fontSize: 14.5, fontWeight: 800, color: 'var(--mera-text-primary)' }}>
+                                        Dokumentasi Absen &amp; Piket
+                                    </div>
+                                    <div style={{ fontSize: 11, color: 'var(--mera-text-secondary)' }}>
+                                        {absenPhotos.length} foto absen · {piketPhotoTotal} foto piket ({piketDoneCount}/{PIKET_CHECKLIST_ITEMS.length} area)
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                <button
+                                    type="button"
+                                    onClick={() => setOwnerGalleryDate(d => addDaysISO(d, -1))}
+                                    title="Hari sebelumnya"
+                                    style={{
+                                        width: 30,
+                                        height: 30,
+                                        borderRadius: 8,
+                                        border: '1px solid var(--mera-border)',
+                                        background: 'var(--mera-surface-raised)',
+                                        color: 'var(--mera-text-primary)',
+                                        display: 'grid',
+                                        placeItems: 'center',
+                                        cursor: 'pointer',
+                                    }}
+                                >
+                                    <ChevronLeft size={14} />
+                                </button>
+                                <input
+                                    type="date"
+                                    value={ownerGalleryDate}
+                                    onChange={(e) => { if (e.target.value) setOwnerGalleryDate(e.target.value) }}
+                                    style={{
+                                        height: 30,
+                                        padding: '0 8px',
+                                        borderRadius: 8,
+                                        border: '1px solid var(--mera-border)',
+                                        background: 'var(--mera-surface-raised)',
+                                        color: 'var(--mera-text-primary)',
+                                        fontSize: 12,
+                                        fontWeight: 600,
+                                    }}
+                                />
+                                <button
+                                    type="button"
+                                    onClick={() => setOwnerGalleryDate(d => addDaysISO(d, 1))}
+                                    title="Hari berikutnya"
+                                    style={{
+                                        width: 30,
+                                        height: 30,
+                                        borderRadius: 8,
+                                        border: '1px solid var(--mera-border)',
+                                        background: 'var(--mera-surface-raised)',
+                                        color: 'var(--mera-text-primary)',
+                                        display: 'grid',
+                                        placeItems: 'center',
+                                        cursor: 'pointer',
+                                    }}
+                                >
+                                    <ChevronRight size={14} />
+                                </button>
+                                {ownerGalleryDate !== todayISO() && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setOwnerGalleryDate(todayISO())}
+                                        style={{
+                                            height: 30,
+                                            padding: '0 9px',
+                                            borderRadius: 8,
+                                            border: '1px solid var(--mera-border)',
+                                            background: 'var(--mera-surface-raised)',
+                                            color: 'var(--mera-text-primary)',
+                                            fontSize: 11,
+                                            fontWeight: 700,
+                                            cursor: 'pointer',
+                                        }}
+                                    >
+                                        Hari Ini
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => void loadOwnerPhotosForDate(ownerGalleryDate)}
+                                    title="Refresh foto"
+                                    style={{
+                                        width: 30,
+                                        height: 30,
+                                        borderRadius: 8,
+                                        border: '1px solid var(--mera-border)',
+                                        background: 'var(--mera-surface-raised)',
+                                        color: 'var(--mera-text-secondary)',
+                                        display: 'grid',
+                                        placeItems: 'center',
+                                        cursor: 'pointer',
+                                    }}
+                                >
+                                    <RefreshCw size={13} />
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* Sub-tab Switcher: Foto Absen vs Foto Piket */}
+                        <div style={{ display: 'inline-flex', padding: 3, borderRadius: 10, background: 'var(--mera-surface-raised)', border: '1px solid var(--mera-border)', alignSelf: 'flex-start', gap: 4 }}>
+                            <button
+                                type="button"
+                                onClick={() => setOwnerGalleryTab('absen')}
+                                style={{
+                                    border: 'none',
+                                    borderRadius: 8,
+                                    padding: '6px 12px',
+                                    fontSize: 12,
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 6,
+                                    background: ownerGalleryTab === 'absen' ? 'var(--mera-accent)' : 'transparent',
+                                    color: ownerGalleryTab === 'absen' ? '#FFF' : 'var(--mera-text-secondary)',
+                                }}
+                            >
+                                <Camera size={13} />
+                                Foto Absen ({absenPhotos.length})
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setOwnerGalleryTab('piket')}
+                                style={{
+                                    border: 'none',
+                                    borderRadius: 8,
+                                    padding: '6px 12px',
+                                    fontSize: 12,
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 6,
+                                    background: ownerGalleryTab === 'piket' ? 'var(--mera-accent)' : 'transparent',
+                                    color: ownerGalleryTab === 'piket' ? '#FFF' : 'var(--mera-text-secondary)',
+                                }}
+                            >
+                                <ClipboardCheck size={13} />
+                                Foto Piket ({piketPhotoTotal})
+                            </button>
+                        </div>
+
+                        {/* Tab 1: Foto Absen */}
+                        {ownerGalleryTab === 'absen' && (
+                            ownerGalleryLoading ? (
+                                <div style={{ padding: 24, textAlign: 'center', color: 'var(--mera-text-tertiary)', fontSize: 12.5 }}>
+                                    Memuat foto absensi…
+                                </div>
+                            ) : absenPhotos.length === 0 ? (
+                                <div style={{ padding: 24, textAlign: 'center', color: 'var(--mera-text-tertiary)', fontSize: 12.5, background: 'var(--mera-surface-raised)', borderRadius: 12, border: '1px dashed var(--mera-border)' }}>
+                                    Belum ada foto absensi pada tanggal {ownerGalleryDate}.
+                                </div>
+                            ) : (
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 10 }}>
+                                    {absenPhotos.map(item => (
+                                        <button
+                                            key={item.key}
+                                            type="button"
+                                            onClick={() => setOwnerLightbox({
+                                                url: item.url,
+                                                title: `Foto ${item.kind} — ${item.crewName}`,
+                                                subtitle: `${ownerGalleryDate} · ${item.time} WIB · ${item.shift}`,
+                                            })}
+                                            style={{
+                                                padding: 0,
+                                                textAlign: 'left',
+                                                background: 'var(--mera-surface-raised)',
+                                                border: '1px solid var(--mera-border)',
+                                                borderRadius: 12,
+                                                overflow: 'hidden',
+                                                cursor: 'pointer',
+                                            }}
+                                        >
+                                            <div style={{ position: 'relative', aspectRatio: '4/3', background: '#000' }}>
+                                                <img
+                                                    src={item.url}
+                                                    alt={`${item.crewName} ${item.kind}`}
+                                                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                                                    loading="lazy"
+                                                />
+                                                <span
+                                                    style={{
+                                                        position: 'absolute',
+                                                        top: 6,
+                                                        left: 6,
+                                                        fontSize: 10,
+                                                        fontWeight: 700,
+                                                        padding: '2px 7px',
+                                                        borderRadius: 999,
+                                                        background: item.kind === 'Masuk' ? 'rgba(16,185,129,0.9)' : 'rgba(59,130,246,0.9)',
+                                                        color: '#FFF',
+                                                    }}
+                                                >
+                                                    {item.kind} · {item.time}
+                                                </span>
+                                                <span
+                                                    style={{
+                                                        position: 'absolute',
+                                                        right: 6,
+                                                        bottom: 6,
+                                                        width: 24,
+                                                        height: 24,
+                                                        borderRadius: '50%',
+                                                        background: 'rgba(0,0,0,0.6)',
+                                                        color: '#FFF',
+                                                        display: 'grid',
+                                                        placeItems: 'center',
+                                                    }}
+                                                >
+                                                    <ZoomIn size={12} />
+                                                </span>
+                                            </div>
+                                            <div style={{ padding: '8px 10px' }}>
+                                                <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--mera-text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                                    {item.crewName}
+                                                </div>
+                                                <div style={{ fontSize: 10.5, color: 'var(--mera-text-secondary)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                                    {item.shift}
+                                                    {item.lateMin > 0 ? ` · Telat ${item.lateMin}m` : ''}
+                                                </div>
+                                            </div>
+                                        </button>
+                                    ))}
+                                </div>
+                            )
+                        )}
+
+                        {/* Tab 2: Foto Piket (Khusus Owner Dashboard) */}
+                        {ownerGalleryTab === 'piket' && (
+                            ownerPiketLoading ? (
+                                <div style={{ padding: 24, textAlign: 'center', color: 'var(--mera-text-tertiary)', fontSize: 12.5 }}>
+                                    Memuat foto piket…
+                                </div>
+                            ) : piketPhotoTotal === 0 ? (
+                                <div style={{ padding: 24, textAlign: 'center', color: 'var(--mera-text-tertiary)', fontSize: 12.5, background: 'var(--mera-surface-raised)', borderRadius: 12, border: '1px dashed var(--mera-border)' }}>
+                                    Belum ada foto piket yang diunggah pada tanggal {ownerGalleryDate}.
+                                </div>
+                            ) : (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                                    {PIKET_CHECKLIST_ITEMS.map((item, idx) => {
+                                        const st = ownerPiketRecord[item.id]
+                                        const photos = getItemPhotos(st)
+                                        const isDone = Boolean(st?.checked)
+                                        return (
+                                            <div
+                                                key={item.id}
+                                                style={{
+                                                    padding: '10px 12px',
+                                                    borderRadius: 12,
+                                                    background: isDone ? 'rgba(16,185,129,0.05)' : 'var(--mera-surface-raised)',
+                                                    border: `1px solid ${isDone ? 'rgba(16,185,129,0.3)' : 'var(--mera-border)'}`,
+                                                    display: 'flex',
+                                                    flexDirection: 'column',
+                                                    gap: 8,
+                                                }}
+                                            >
+                                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 700, color: 'var(--mera-text-primary)' }}>
+                                                        {isDone ? <CheckCircle2 size={15} color="#10B981" /> : <Circle size={15} color="var(--mera-text-tertiary)" />}
+                                                        <span>{idx + 1}. {item.label}</span>
+                                                    </div>
+                                                    <span style={{ fontSize: 11, fontWeight: 600, color: photos.length > 0 ? '#10B981' : 'var(--mera-text-tertiary)' }}>
+                                                        {photos.length > 0 ? `${photos.length} foto` : 'Belum ada foto'}
+                                                    </span>
+                                                </div>
+
+                                                {photos.length > 0 && (
+                                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                                                        {photos.map((url, pIdx) => (
+                                                            <button
+                                                                key={`${item.id}-${pIdx}`}
+                                                                type="button"
+                                                                onClick={() => setOwnerLightbox({
+                                                                    url,
+                                                                    title: `Foto Piket — ${item.label}`,
+                                                                    subtitle: `${ownerGalleryDate} · Foto ${pIdx + 1}/${photos.length}`,
+                                                                })}
+                                                                style={{
+                                                                    position: 'relative',
+                                                                    width: 84,
+                                                                    height: 84,
+                                                                    padding: 0,
+                                                                    borderRadius: 10,
+                                                                    overflow: 'hidden',
+                                                                    border: '1px solid var(--mera-border-strong)',
+                                                                    background: '#000',
+                                                                    cursor: 'pointer',
+                                                                }}
+                                                            >
+                                                                <img
+                                                                    src={url}
+                                                                    alt={`${item.label} ${pIdx + 1}`}
+                                                                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                                                                    loading="lazy"
+                                                                />
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )
+                                    })}
+                                </div>
+                            )
+                        )}
+                    </div>
+                )
+            })()}
+
             {/* ── Jadwal Mingguan & Piket (Langsung di Bawah Crew Card) ── */}
             <div style={{ paddingBottom: 18 }}>
                 <WeeklySchedulePanel
@@ -760,11 +1545,13 @@ export default function AttendanceBoard({
                     crew={clockInTarget}
                     attendance={attendance}
                     suggestedShift={todayScheduleByCrew.get(clockInTarget.id)?.shiftKey ?? null}
+                    bypassGps={isOwnerView}
                     onClose={() => setClockInTarget(null)}
                     onDone={() => {
                         const targetId = clockInTarget.id
                         setClockInTarget(null)
                         load(true)
+                        void loadOwnerPhotosForDate(ownerGalleryDate)
                         // Studio crew enters POS Dashboard; Cafe crew enters Méra Member Card management
                         if (onClockIn) onClockIn(targetId)
                     }}
@@ -778,9 +1565,79 @@ export default function AttendanceBoard({
                     att={clockOutTarget.att}
                     attendance={attendance}
                     crew_list={crew}
+                    bypassGps={isOwnerView}
                     onClose={() => setClockOutTarget(null)}
-                    onDone={(shouldLogout) => { setClockOutTarget(null); load(true); if (shouldLogout && onLogout) onLogout() }}
+                    onDone={(shouldLogout) => {
+                        setClockOutTarget(null)
+                        load(true)
+                        void loadOwnerPhotosForDate(ownerGalleryDate)
+                        if (shouldLogout && onLogout) onLogout()
+                    }}
                 />
+            )}
+
+            {/* ── Photo Lightbox ────────────────────── */}
+            {ownerLightbox && (
+                <div
+                    style={{
+                        position: 'fixed',
+                        inset: 0,
+                        zIndex: 2500,
+                        background: 'rgba(0,0,0,0.88)',
+                        backdropFilter: 'blur(8px)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: 20,
+                    }}
+                    onClick={() => setOwnerLightbox(null)}
+                >
+                    <div
+                        style={{
+                            maxWidth: 560,
+                            width: '100%',
+                            background: '#18181A',
+                            borderRadius: 14,
+                            overflow: 'hidden',
+                            border: '1px solid rgba(255,255,255,0.16)',
+                        }}
+                        onClick={e => e.stopPropagation()}
+                    >
+                        <div style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+                            <div>
+                                <div style={{ fontSize: 14.5, fontWeight: 700, color: '#FFF' }}>{ownerLightbox.title}</div>
+                                {ownerLightbox.subtitle && (
+                                    <div style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.55)', marginTop: 2 }}>{ownerLightbox.subtitle}</div>
+                                )}
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setOwnerLightbox(null)}
+                                style={{
+                                    width: 30,
+                                    height: 30,
+                                    borderRadius: '50%',
+                                    border: 'none',
+                                    background: 'rgba(255,255,255,0.1)',
+                                    color: '#FFF',
+                                    display: 'grid',
+                                    placeItems: 'center',
+                                    cursor: 'pointer',
+                                }}
+                            >
+                                <X size={15} />
+                            </button>
+                        </div>
+                        <div style={{ background: '#000', display: 'flex', justifyContent: 'center' }}>
+                            <img
+                                src={ownerLightbox.url}
+                                alt={ownerLightbox.title}
+                                style={{ width: '100%', maxHeight: '72vh', objectFit: 'contain', display: 'block' }}
+                            />
+                        </div>
+                    </div>
+                </div>
             )}
         </div>
     )
@@ -791,10 +1648,11 @@ export default function AttendanceBoard({
 // ─────────────────────────────────────────────────────────────
 // Clock-In Modal
 // ─────────────────────────────────────────────────────────────
-function ClockInModal({ crew, attendance, suggestedShift = null, onClose, onDone }: {
+function ClockInModal({ crew, attendance, suggestedShift = null, bypassGps = false, onClose, onDone }: {
     crew: Crew
     attendance: Attendance[]
     suggestedShift?: ShiftKey | null
+    bypassGps?: boolean
     onClose: () => void
     onDone: () => void
 }) {
@@ -813,6 +1671,7 @@ function ClockInModal({ crew, attendance, suggestedShift = null, onClose, onDone
     const [saving, setSaving] = useState(false)
     const [saveError, setSaveError] = useState<string | null>(null)
     const cam = useCamera()
+    const gps = useAttendanceGps(bypassGps)
 
     const shift = ALL_SHIFTS.find(s => s.key === selectedShift)
 
@@ -828,12 +1687,17 @@ function ClockInModal({ crew, attendance, suggestedShift = null, onClose, onDone
             crewName: crew.nama,
             type: 'CLOCK IN',
             shift: shift?.label || selectedShift || undefined,
+            gpsLabel: gps.distanceMeters !== null ? formatDistanceLabel(gps.distanceMeters) : undefined,
         })
         if (data) setPhotoData(data)
     }
 
     const handleConfirm = async () => {
         if (!selectedShift || !shift) return
+        if (!gps.canAttend) {
+            setSaveError(gps.errorMsg || `Harus berada dalam radius ${formatDistanceLabel(gps.maxRadiusMeters)} dari lokasi untuk bisa absen.`)
+            return
+        }
         setSaving(true)
         setSaveError(null)
 
@@ -949,20 +1813,32 @@ function ClockInModal({ crew, attendance, suggestedShift = null, onClose, onDone
                 </div>
             )}
 
+            <GpsStatusBanner gps={gps} />
+
             {saveError && <p style={{ fontSize: 12, color: 'var(--mera-error)', marginBottom: 10 }}><AlertTriangle size={14} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 4 }} /> {saveError}</p>}
 
             <button
                 onClick={handleConfirm}
-                disabled={!selectedShift || !photoData || saving}
+                disabled={!selectedShift || !photoData || saving || !gps.canAttend}
                 style={{
                     width: '100%', padding: '13px', fontSize: 14, fontWeight: 700,
-                    background: selectedShift && photoData && !saving ? 'var(--mera-accent)' : 'var(--mera-surface-raised)',
-                    color: selectedShift && photoData && !saving ? '#fff' : 'var(--mera-text-tertiary)',
-                    border: 'none', borderRadius: 'var(--mera-radius-md)', cursor: selectedShift && photoData && !saving ? 'pointer' : 'not-allowed',
+                    background: selectedShift && photoData && !saving && gps.canAttend ? 'var(--mera-accent)' : 'var(--mera-surface-raised)',
+                    color: selectedShift && photoData && !saving && gps.canAttend ? '#fff' : 'var(--mera-text-tertiary)',
+                    border: 'none', borderRadius: 'var(--mera-radius-md)', cursor: selectedShift && photoData && !saving && gps.canAttend ? 'pointer' : 'not-allowed',
                     transition: 'all 0.2s',
                 }}
             >
-                {saving ? 'Menyimpan...' : !photoData ? (<><Camera size={16} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 6 }} /> Ambil foto dulu</>) : !selectedShift ? 'Pilih shift dulu' : (<><CheckCircle2 size={16} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 6 }} /> Konfirmasi Clock In</>)}
+                {saving
+                    ? 'Menyimpan...'
+                    : gps.status === 'checking'
+                    ? (<><Loader2 size={15} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 6 }} /> Memeriksa lokasi GPS…</>)
+                    : !gps.canAttend
+                    ? (<><MapPin size={15} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 6 }} /> {gps.status === 'too_far' ? `Di luar radius ${formatDistanceLabel(gps.maxRadiusMeters)}` : 'Aktifkan GPS dulu'}</>)
+                    : !photoData
+                    ? (<><Camera size={16} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 6 }} /> Ambil foto dulu</>)
+                    : !selectedShift
+                    ? 'Pilih shift dulu'
+                    : (<><CheckCircle2 size={16} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 6 }} /> Konfirmasi Clock In</>)}
             </button>
         </Modal>
     )
@@ -971,11 +1847,12 @@ function ClockInModal({ crew, attendance, suggestedShift = null, onClose, onDone
 // ─────────────────────────────────────────────────────────────
 // Clock-Out Modal
 // ─────────────────────────────────────────────────────────────
-function ClockOutModal({ crew, att, attendance, crew_list, onClose, onDone }: {
+function ClockOutModal({ crew, att, attendance, crew_list, bypassGps = false, onClose, onDone }: {
     crew: Crew
     att: Attendance
     attendance: Attendance[]
     crew_list: Crew[]
+    bypassGps?: boolean
     onClose: () => void
     onDone: (shouldLogout: boolean) => void
 }) {
@@ -984,6 +1861,7 @@ function ClockOutModal({ crew, att, attendance, crew_list, onClose, onDone }: {
     const [saving, setSaving] = useState(false)
     const [saveError, setSaveError] = useState<string | null>(null)
     const cam = useCamera()
+    const gps = useAttendanceGps(bypassGps)
 
     const isIntern = (crew as any).status_gaji === 'INTERN'
     const isCafe = isCafeCrew(crew)
@@ -1052,11 +1930,16 @@ function ClockOutModal({ crew, att, attendance, crew_list, onClose, onDone }: {
             crewName: crew.nama,
             type: 'CLOCK OUT',
             shift: att.shift_type,
+            gpsLabel: gps.distanceMeters !== null ? formatDistanceLabel(gps.distanceMeters) : undefined,
         })
         if (data) setPhotoData(data)
     }
 
     const handleConfirm = async () => {
+        if (!gps.canAttend) {
+            setSaveError(gps.errorMsg || `Harus berada dalam radius ${formatDistanceLabel(gps.maxRadiusMeters)} dari lokasi untuk bisa absen pulang.`)
+            return
+        }
         setSaving(true)
         setSaveError(null)
 
@@ -1188,20 +2071,30 @@ function ClockOutModal({ crew, att, attendance, crew_list, onClose, onDone }: {
                 </div>
             </div>
 
+            <GpsStatusBanner gps={gps} />
+
             {saveError && <p style={{ fontSize: 12, color: 'var(--mera-error)', marginBottom: 10 }}><AlertTriangle size={14} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 4 }} /> {saveError}</p>}
 
             <button
                 onClick={handleConfirm}
-                disabled={!photoData || saving}
+                disabled={!photoData || saving || !gps.canAttend}
                 style={{
                     width: '100%', padding: '13px', fontSize: 14, fontWeight: 700,
-                    background: photoData && !saving ? 'var(--mera-success)' : 'var(--mera-surface-raised)',
-                    color: photoData && !saving ? '#000' : 'var(--mera-text-tertiary)',
-                    border: 'none', borderRadius: 'var(--mera-radius-md)', cursor: photoData && !saving ? 'pointer' : 'not-allowed',
+                    background: photoData && !saving && gps.canAttend ? 'var(--mera-success)' : 'var(--mera-surface-raised)',
+                    color: photoData && !saving && gps.canAttend ? '#000' : 'var(--mera-text-tertiary)',
+                    border: 'none', borderRadius: 'var(--mera-radius-md)', cursor: photoData && !saving && gps.canAttend ? 'pointer' : 'not-allowed',
                     transition: 'all 0.2s',
                 }}
             >
-                {saving ? 'Menyimpan...' : !photoData ? (<><Camera size={16} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 6 }} /> Ambil foto dulu</>) : (<><CheckCircle2 size={16} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 6 }} /> Konfirmasi Pulang & Simpan</>)}
+                {saving
+                    ? 'Menyimpan...'
+                    : gps.status === 'checking'
+                    ? (<><Loader2 size={15} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 6 }} /> Memeriksa lokasi GPS…</>)
+                    : !gps.canAttend
+                    ? (<><MapPin size={15} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 6 }} /> {gps.status === 'too_far' ? `Di luar radius ${formatDistanceLabel(gps.maxRadiusMeters)}` : 'Aktifkan GPS dulu'}</>)
+                    : !photoData
+                    ? (<><Camera size={16} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 6 }} /> Ambil foto dulu</>)
+                    : (<><CheckCircle2 size={16} style={{ display: 'inline', verticalAlign: '-3px', marginRight: 6 }} /> Konfirmasi Pulang & Simpan</>)}
             </button>
         </Modal>
     )

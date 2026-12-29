@@ -59,7 +59,7 @@ export interface PiketItemState {
   updatedAt: string | null
 }
 
-function getItemPhotos(st?: PiketItemState): string[] {
+export function getItemPhotos(st?: PiketItemState): string[] {
   if (!st) return []
   if (Array.isArray(st.photos)) return st.photos
   return st.photoUrl ? [st.photoUrl] : []
@@ -68,6 +68,7 @@ function getItemPhotos(st?: PiketItemState): string[] {
 export type PiketChecklistRecord = Record<string, PiketItemState>
 
 const PIKET_STORAGE_PREFIX = 'mera_piket_checklist_v1'
+const PIKET_DB_KEY_PREFIX = 'piket_checklist:'
 
 export function loadPiketChecklist(dateISO: string): PiketChecklistRecord {
   try {
@@ -85,6 +86,108 @@ export function savePiketChecklist(dateISO: string, record: PiketChecklistRecord
   } catch {
     // ignore storage quota errors
   }
+  void syncPiketChecklistToDb(dateISO, record)
+}
+
+export async function syncPiketChecklistToDb(
+  dateISO: string,
+  record: PiketChecklistRecord
+): Promise<void> {
+  try {
+    await (supabase.from('app_settings') as any).upsert(
+      {
+        key: `${PIKET_DB_KEY_PREFIX}${dateISO}`,
+        value: record,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'key' }
+    )
+  } catch (err) {
+    console.warn('[PiketChecklist] Gagal sinkron checklist ke Supabase:', err)
+  }
+}
+
+/**
+ * Fetches piket checklist & photos for a given WIB date from Supabase `app_settings`
+ * AND discovers any photos uploaded in `attendance-photos/piket/` storage folder
+ * so Owner Dashboard on any device always sees all crew piket photos.
+ */
+export async function fetchPiketChecklistFromDb(dateISO: string): Promise<PiketChecklistRecord> {
+  const local = loadPiketChecklist(dateISO)
+  let remote: PiketChecklistRecord = {}
+
+  try {
+    const { data, error } = await (supabase.from('app_settings') as any)
+      .select('value')
+      .eq('key', `${PIKET_DB_KEY_PREFIX}${dateISO}`)
+      .maybeSingle()
+    if (!error && data?.value && typeof data.value === 'object') {
+      remote = data.value as PiketChecklistRecord
+    }
+  } catch (err) {
+    console.warn('[PiketChecklist] Gagal membaca checklist dari Supabase:', err)
+  }
+
+  // Merge remote + local (remote takes precedence, combine unique photo URLs)
+  const merged: PiketChecklistRecord = {}
+  const allItemIds = new Set([
+    ...PIKET_CHECKLIST_ITEMS.map((i) => i.id),
+    ...Object.keys(local),
+    ...Object.keys(remote),
+  ])
+
+  for (const id of allItemIds) {
+    const l = local[id]
+    const r = remote[id]
+    if (!l && !r) continue
+    const urls = Array.from(new Set([...getItemPhotos(r), ...getItemPhotos(l)]))
+    merged[id] = {
+      checked: Boolean(r?.checked ?? l?.checked ?? urls.length > 0),
+      photos: urls,
+      updatedAt: r?.updatedAt || l?.updatedAt || null,
+    }
+  }
+
+  // Also scan Supabase Storage folder `piket/` for files matching `${dateISO}_`
+  try {
+    const { data: files, error: listErr } = await supabase.storage
+      .from('attendance-photos')
+      .list('piket', { search: dateISO, limit: 100, sortBy: { column: 'created_at', order: 'asc' } })
+
+    if (!listErr && Array.isArray(files) && files.length > 0) {
+      for (const f of files) {
+        if (!f.name || !f.name.startsWith(`${dateISO}_`)) continue
+        const matchedItem = PIKET_CHECKLIST_ITEMS.find((item) =>
+          f.name.startsWith(`${dateISO}_${item.id}_`)
+        )
+        if (!matchedItem) continue
+        const { data: urlData } = supabase.storage
+          .from('attendance-photos')
+          .getPublicUrl(`piket/${f.name}`)
+        const pubUrl = urlData?.publicUrl
+        if (!pubUrl) continue
+
+        const existing = merged[matchedItem.id]
+        const existingPhotos = getItemPhotos(existing)
+        if (!existingPhotos.includes(pubUrl)) {
+          merged[matchedItem.id] = {
+            checked: existing?.checked ?? true,
+            photos: [...existingPhotos, pubUrl],
+            updatedAt: existing?.updatedAt || (f as any).created_at || null,
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[PiketChecklist] Gagal scan folder storage piket:', err)
+  }
+
+  try {
+    localStorage.setItem(`${PIKET_STORAGE_PREFIX}:${dateISO}`, JSON.stringify(merged))
+  } catch {
+    // ignore storage quota errors
+  }
+  return merged
 }
 
 export function getPiketProgress(dateISO: string): { done: number; photos: number; total: number } {
@@ -176,7 +279,17 @@ export default function PiketChecklistModal({
   const galleryInputsRef = useRef<Record<string, HTMLInputElement | null>>({})
 
   useEffect(() => {
+    let active = true
     setRecord(loadPiketChecklist(day.dateISO))
+    void fetchPiketChecklistFromDb(day.dateISO).then((synced) => {
+      if (active) {
+        setRecord(synced)
+        onChecklistUpdated()
+      }
+    })
+    return () => {
+      active = false
+    }
   }, [day.dateISO])
 
   const isHauseDay = day.dow === 0 || day.dow === 6

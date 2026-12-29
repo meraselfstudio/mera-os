@@ -24,6 +24,12 @@ export interface CrewSalaryRules {
   hauseBonusWeekdayTarget: number
   hauseBonusWeekendTarget: number
   hauseBonusFlatAmount: number
+  // GPS Attendance Geofence (Radius in meters, default 1000m = 1km)
+  gpsEnabled: boolean
+  gpsLatitude: number | null
+  gpsLongitude: number | null
+  gpsMaxRadiusMeters: number
+  gpsLocationName: string
 }
 
 export const DEFAULT_CREW_RULES: CrewSalaryRules = {
@@ -43,6 +49,11 @@ export const DEFAULT_CREW_RULES: CrewSalaryRules = {
   hauseBonusWeekdayTarget: 1_000_000,
   hauseBonusWeekendTarget: 2_000_000,
   hauseBonusFlatAmount: 50_000,
+  gpsEnabled: true,
+  gpsLatitude: null,
+  gpsLongitude: null,
+  gpsMaxRadiusMeters: 1_000,
+  gpsLocationName: 'Méra SelfStudio & Méra Hause',
 }
 
 const STORAGE_KEY = 'mera_crew_rules_v1'
@@ -76,6 +87,14 @@ function normalizeRules(raw?: Partial<CrewSalaryRules> | null): CrewSalaryRules 
       parsed.hauseBonusFlatAmount,
       DEFAULT_CREW_RULES.hauseBonusFlatAmount
     ),
+    gpsEnabled: typeof parsed.gpsEnabled === 'boolean' ? parsed.gpsEnabled : DEFAULT_CREW_RULES.gpsEnabled,
+    gpsLatitude: toCoord(parsed.gpsLatitude, -90, 90),
+    gpsLongitude: toCoord(parsed.gpsLongitude, -180, 180),
+    gpsMaxRadiusMeters: Math.max(50, toNonNeg(parsed.gpsMaxRadiusMeters, DEFAULT_CREW_RULES.gpsMaxRadiusMeters)),
+    gpsLocationName:
+      typeof parsed.gpsLocationName === 'string' && parsed.gpsLocationName.trim()
+        ? parsed.gpsLocationName.trim()
+        : DEFAULT_CREW_RULES.gpsLocationName,
   }
 }
 
@@ -182,4 +201,29 @@ export function calcHauseFlatBonus(
 function toNonNeg(val: unknown, fallback: number): number {
   const n = Number(val)
   return Number.isFinite(n) && n >= 0 ? Math.round(n) : fallback
+}
+
+function toCoord(val: unknown, min: number, max: number): number | null {
+  if (val === null || val === undefined || val === '') return null
+  const n = Number(val)
+  if (!Number.isFinite(n) || n < min || n > max) return null
+  return Math.round(n * 1_000_000) / 1_000_000
+}
+
+/** Haversine distance in meters between two WGS84 coordinates */
+export function calcDistanceMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6_371_000
+  const toRad = (deg: number) => (deg * Math.PI) / 180
+  const dLat = toRad(lat2 - lat1)
+  const dLon = toRad(lon2 - lon1)
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2)
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+  return Math.round(R * c)
+}
+
+export function formatDistanceLabel(meters: number): string {
+  if (meters < 1000) return `${Math.round(meters)} m`
+  return `${(meters / 1000).toFixed(2).replace('.', ',')} km`
 }

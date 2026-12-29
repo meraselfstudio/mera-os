@@ -545,7 +545,7 @@ export const OwnerDashboard: React.FC = () => {
                 )}
                 {financeSubTab === 'hause_finance' && (
                   <div className="hause-root" style={{ borderRadius: 16, overflow: 'hidden' }}>
-                    <CafeFinanceView />
+                    <CafeFinanceView isOwnerMode />
                   </div>
                 )}
               </div>

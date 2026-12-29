@@ -27,7 +27,7 @@ import './cafePos.css'
 
 const supabase = createPOSClient()
 
-type PeriodKey = 'today' | '7d' | 'cycle' | 'month'
+type PeriodKey = 'today' | 'yesterday' | 'month' | 'custom'
 
 interface ExpenseRow {
   id: string
@@ -63,7 +63,11 @@ function getWibToday(): string {
   return new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10)
 }
 
-function getDateRange(period: PeriodKey): { startDate: string; endDate: string; label: string } {
+function getDateRange(
+  period: PeriodKey,
+  customStart?: string,
+  customEnd?: string
+): { startDate: string; endDate: string; label: string } {
   const nowWib = new Date(Date.now() + 7 * 60 * 60 * 1000)
   const y = nowWib.getUTCFullYear()
   const m = nowWib.getUTCMonth() // 0-indexed
@@ -72,30 +76,35 @@ function getDateRange(period: PeriodKey): { startDate: string; endDate: string; 
   const today = `${y}-${pad(m + 1)}-${pad(d)}`
 
   if (period === 'today') {
-    return { startDate: today, endDate: today, label: `Hari Ini (${today})` }
+    return { startDate: today, endDate: today, label: `Hari ini (${today})` }
   }
-  if (period === '7d') {
-    const start = new Date(nowWib.getTime() - 6 * 86400_000)
-    const s = `${start.getUTCFullYear()}-${pad(start.getUTCMonth() + 1)}-${pad(start.getUTCDate())}`
-    return { startDate: s, endDate: today, label: `7 Hari Terakhir` }
+  if (period === 'yesterday') {
+    const yest = new Date(nowWib.getTime() - 86400_000)
+    const ys = `${yest.getUTCFullYear()}-${pad(yest.getUTCMonth() + 1)}-${pad(yest.getUTCDate())}`
+    return { startDate: ys, endDate: ys, label: `Kemarin (${ys})` }
   }
   if (period === 'month') {
+    const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate()
     const s = `${y}-${pad(m + 1)}-01`
-    return { startDate: s, endDate: today, label: `Bulan Ini` }
+    const e = `${y}-${pad(m + 1)}-${pad(lastDay)}`
+    return { startDate: s, endDate: e, label: `Bulan ini (1–${lastDay})` }
   }
-  // Payroll/Accounting Cycle: 26th prev month -> 25th current month
-  if (d >= 26) {
-    const s = `${y}-${pad(m + 1)}-26`
-    return { startDate: s, endDate: today, label: `Siklus 26–25` }
+  // custom range
+  let s = customStart && /^\d{4}-\d{2}-\d{2}$/.test(customStart) ? customStart : today
+  let e = customEnd && /^\d{4}-\d{2}-\d{2}$/.test(customEnd) ? customEnd : s
+  if (s > e) {
+    const tmp = s
+    s = e
+    e = tmp
   }
-  const prevMonthDate = new Date(Date.UTC(y, m - 1, 26))
-  const s = `${prevMonthDate.getUTCFullYear()}-${pad(prevMonthDate.getUTCMonth() + 1)}-26`
-  return { startDate: s, endDate: today, label: `Siklus 26–25` }
+  return { startDate: s, endDate: e, label: s === e ? s : `${s} s/d ${e}` }
 }
 
-export const CafeFinanceView: React.FC = () => {
-  const [source, setSource] = useState<'sheet' | 'pos'>('sheet')
-  const [period, setPeriod] = useState<PeriodKey>('today')
+export const CafeFinanceView: React.FC<{ isOwnerMode?: boolean }> = ({ isOwnerMode = false }) => {
+  const [source, setSource] = useState<'sheet' | 'pos'>(isOwnerMode ? 'pos' : 'sheet')
+  const [period, setPeriod] = useState<PeriodKey>(isOwnerMode ? 'month' : 'today')
+  const [customStart, setCustomStart] = useState<string>(() => getWibToday())
+  const [customEnd, setCustomEnd] = useState<string>(() => getWibToday())
   const [loading, setLoading] = useState(true)
   const [orders, setOrders] = useState<CafeOrder[]>([])
   const [products, setProducts] = useState<CafeProduct[]>([])
@@ -112,7 +121,10 @@ export const CafeFinanceView: React.FC = () => {
   const [dayDetails, setDayDetails] = useState<Record<number, SheetDayDetail>>({})
   const [loadingDay, setLoadingDay] = useState<number | null>(null)
 
-  const range = useMemo(() => getDateRange(period), [period])
+  const range = useMemo(
+    () => getDateRange(period, customStart, customEnd),
+    [period, customStart, customEnd]
+  )
 
   const loadSheet = useCallback(async () => {
     setSheetLoading(true)
@@ -208,24 +220,29 @@ export const CafeFinanceView: React.FC = () => {
     const costById = new Map(products.map((p) => [p.id, Number(p.cost_price) || 0]))
     const costByName = new Map(products.map((p) => [p.name.trim().toLowerCase(), Number(p.cost_price) || 0]))
 
-    let omset = 0
-    let cashTotal = 0
-    let qrisTotal = 0
+    let dbOmset = 0
+    let dbCashTotal = 0
+    let dbQrisTotal = 0
     let transferTotal = 0
     let totalHpp = 0
     let totalItems = 0
+    const dbOrderDates = new Set<string>()
     const itemSales = new Map<string, { name: string; qty: number; revenue: number; profit: number }>()
 
     for (const o of orders) {
+      if (o.created_at) {
+        const wibKey = new Date(new Date(o.created_at).getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10)
+        dbOrderDates.add(wibKey)
+      }
       const amt = Number(o.total_amount) || 0
-      omset += amt
-      if (o.payment_method === 'CASH') cashTotal += amt
-      else if (o.payment_method === 'QRIS') qrisTotal += amt
+      dbOmset += amt
+      if (o.payment_method === 'CASH') dbCashTotal += amt
+      else if (o.payment_method === 'QRIS') dbQrisTotal += amt
       else if (o.payment_method === 'TRANSFER') transferTotal += amt
       else if (o.payment_method === 'CASH_QRIS') {
         const cPart = Math.min(amt, Number(o.cash_tendered) || 0)
-        cashTotal += cPart
-        qrisTotal += Math.max(0, amt - cPart)
+        dbCashTotal += cPart
+        dbQrisTotal += Math.max(0, amt - cPart)
       }
 
       for (const it of o.items || []) {
@@ -247,6 +264,25 @@ export const CafeFinanceView: React.FC = () => {
         itemSales.set(key, prev)
       }
     }
+
+    // In Owner Mode, backfill sales from spreadsheet for dates in the selected period/cycle not yet in DB
+    const missingSheetDays = isOwnerMode
+      ? (sheetData?.dailyRows || []).filter(
+          (d) =>
+            Boolean(d.isoDate) &&
+            d.isoDate >= range.startDate &&
+            d.isoDate <= range.endDate &&
+            !dbOrderDates.has(d.isoDate) &&
+            d.omset > 0
+        )
+      : []
+    const sheetBackfillOmset = missingSheetDays.reduce((s, d) => s + Number(d.omset || 0), 0)
+    const sheetBackfillCash = missingSheetDays.reduce((s, d) => s + Number(d.cash || 0), 0)
+    const sheetBackfillQris = missingSheetDays.reduce((s, d) => s + Number(d.qris || 0), 0)
+
+    const omset = dbOmset + sheetBackfillOmset
+    const cashTotal = dbCashTotal + sheetBackfillCash
+    const qrisTotal = dbQrisTotal + sheetBackfillQris
 
     const expenseTotal = expenses.reduce((s, e) => s + (Number(e.jumlah) || 0), 0)
     const expenseCash = expenses
@@ -289,6 +325,11 @@ export const CafeFinanceView: React.FC = () => {
       .slice(0, 8)
 
     return {
+      dbOmset,
+      missingSheetDays,
+      sheetBackfillOmset,
+      sheetBackfillCash,
+      sheetBackfillQris,
       omset,
       cashTotal,
       qrisTotal,
@@ -308,21 +349,27 @@ export const CafeFinanceView: React.FC = () => {
       totalPayroll,
       payrollRows: Array.from(payrollByCrew.values()),
     }
-  }, [orders, products, expenses, attendance, crewList])
+  }, [orders, products, expenses, attendance, crewList, isOwnerMode, sheetData, range.startDate, range.endDate])
 
   const buildReportText = () => {
     const lines = [
       `*LAPORAN FINANCE — MÉRA HAUSE*`,
       `Periode: ${range.label} (${range.startDate} s/d ${range.endDate})`,
       '',
-      `Omzet: *${fmtRp(summary.omset)}* (${summary.totalOrders} trx · ${summary.totalItems} item)`,
+      `Omzet Total: *${fmtRp(summary.omset)}* (${summary.totalOrders} trx · ${summary.totalItems} item)`,
+      ...(summary.sheetBackfillOmset > 0
+        ? [
+            `  ↳ Data Real DB: ${fmtRp(summary.dbOmset)}`,
+            `  ↳ Tambahan Sheet (belum di DB): ${fmtRp(summary.sheetBackfillOmset)} (${summary.missingSheetDays.length} hari)`,
+          ]
+        : []),
       `• Cash: ${fmtRp(summary.cashTotal)}`,
       `• QRIS: ${fmtRp(summary.qrisTotal)}`,
       ...(summary.transferTotal > 0 ? [`• Transfer: ${fmtRp(summary.transferTotal)}`] : []),
       '',
       `Est. HPP: ${fmtRp(summary.totalHpp)}`,
       `Gross Profit: ${fmtRp(summary.grossProfit)} (${summary.marginPct}%)`,
-      `Pengeluaran Cafe: ${fmtRp(summary.expenseTotal)}`,
+      `Pengeluaran Cafe (DB): ${fmtRp(summary.expenseTotal)}`,
       `Est. Gaji Kru: ${fmtRp(summary.totalPayroll)}`,
       `*Net Profit (sebelum gaji): ${fmtRp(summary.netProfit)}*`,
       `*Net Setelah Gaji: ${fmtRp(summary.netProfit - summary.totalPayroll)}*`,
@@ -357,41 +404,79 @@ export const CafeFinanceView: React.FC = () => {
         </div>
       )}
 
-      {/* Source Switcher: Live Google Sheet vs POS Supabase */}
+      {/* Source Switcher: Data Real DB (primary in Owner Mode) vs Live Sheet */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
         <div style={{ display: 'flex', gap: '4px', background: 'var(--hause-surface-soft)', padding: '3px', borderRadius: '10px', border: '1px solid var(--hause-border)' }}>
-          <button
-            type="button"
-            onClick={() => setSource('sheet')}
-            style={{
-              display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 13px', borderRadius: '8px', border: 'none', cursor: 'pointer', fontSize: '12.5px', fontWeight: 700,
-              background: source === 'sheet' ? 'var(--hause-maroon)' : 'transparent',
-              color: source === 'sheet' ? '#fff' : 'var(--hause-ink-muted)',
-            }}
-          >
-            <FileSpreadsheet size={14} /> Live Sheet
-          </button>
-          <button
-            type="button"
-            onClick={() => setSource('pos')}
-            style={{
-              display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 13px', borderRadius: '8px', border: 'none', cursor: 'pointer', fontSize: '12.5px', fontWeight: 700,
-              background: source === 'pos' ? 'var(--hause-maroon)' : 'transparent',
-              color: source === 'pos' ? '#fff' : 'var(--hause-ink-muted)',
-            }}
-          >
-            <TrendingUp size={14} /> POS Live
-          </button>
+          {isOwnerMode ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setSource('pos')}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 13px', borderRadius: '8px', border: 'none', cursor: 'pointer', fontSize: '12.5px', fontWeight: 700,
+                  background: source === 'pos' ? 'var(--hause-maroon)' : 'transparent',
+                  color: source === 'pos' ? '#fff' : 'var(--hause-ink-muted)',
+                }}
+              >
+                <TrendingUp size={14} /> Data Real DB
+              </button>
+              <button
+                type="button"
+                onClick={() => setSource('sheet')}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 13px', borderRadius: '8px', border: 'none', cursor: 'pointer', fontSize: '12.5px', fontWeight: 700,
+                  background: source === 'sheet' ? 'var(--hause-maroon)' : 'transparent',
+                  color: source === 'sheet' ? '#fff' : 'var(--hause-ink-muted)',
+                }}
+              >
+                <FileSpreadsheet size={14} /> Arsip Sheet
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => setSource('sheet')}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 13px', borderRadius: '8px', border: 'none', cursor: 'pointer', fontSize: '12.5px', fontWeight: 700,
+                  background: source === 'sheet' ? 'var(--hause-maroon)' : 'transparent',
+                  color: source === 'sheet' ? '#fff' : 'var(--hause-ink-muted)',
+                }}
+              >
+                <FileSpreadsheet size={14} /> Live Sheet
+              </button>
+              <button
+                type="button"
+                onClick={() => setSource('pos')}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 13px', borderRadius: '8px', border: 'none', cursor: 'pointer', fontSize: '12.5px', fontWeight: 700,
+                  background: source === 'pos' ? 'var(--hause-maroon)' : 'transparent',
+                  color: source === 'pos' ? '#fff' : 'var(--hause-ink-muted)',
+                }}
+              >
+                <TrendingUp size={14} /> POS Live
+              </button>
+            </>
+          )}
         </div>
 
         <button
           type="button"
-          onClick={source === 'sheet' ? loadSheet : loadFinance}
+          onClick={() => {
+            if (isOwnerMode) {
+              void loadFinance()
+              void loadSheet()
+            } else if (source === 'sheet') {
+              void loadSheet()
+            } else {
+              void loadFinance()
+            }
+          }}
           className="hause-icon-pill"
           title="Refresh data"
         >
           <RefreshCw size={13} />
-          {source === 'sheet' && sheetData?.fetchedAt && (
+          {(source === 'sheet' || isOwnerMode) && sheetData?.fetchedAt && (
             <span style={{ fontSize: '11px' }}>{sheetData.fetchedAt}</span>
           )}
         </button>
@@ -594,14 +679,15 @@ export const CafeFinanceView: React.FC = () => {
           <div className="hause-cat-strip">
             {(
               [
-                { key: 'today', label: 'Hari Ini' },
-                { key: '7d', label: '7 Hari' },
-                { key: 'cycle', label: 'Siklus 26–25' },
-                { key: 'month', label: 'Bulan Ini' },
+                { key: 'today', label: 'Hari ini' },
+                { key: 'yesterday', label: 'Kemarin' },
+                { key: 'month', label: 'Bulan ini' },
+                { key: 'custom', label: 'Rentang' },
               ] as const
             ).map((p) => (
               <button
                 key={p.key}
+                type="button"
                 onClick={() => setPeriod(p.key)}
                 className={`hause-cat-pill${period === p.key ? ' is-active' : ''}`}
               >
@@ -609,6 +695,42 @@ export const CafeFinanceView: React.FC = () => {
               </button>
             ))}
           </div>
+
+          {period === 'custom' && (
+            <div
+              className="hause-card"
+              style={{
+                padding: '10px 12px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--hause-ink-muted)' }}>
+                Rentang:
+              </span>
+              <input
+                type="date"
+                className="hause-input"
+                style={{ width: 'auto', padding: '6px 9px', fontSize: '12px' }}
+                value={customStart}
+                onChange={(e) => {
+                  if (e.target.value) setCustomStart(e.target.value)
+                }}
+              />
+              <span style={{ fontSize: '11.5px', color: 'var(--hause-ink-soft)' }}>s/d</span>
+              <input
+                type="date"
+                className="hause-input"
+                style={{ width: 'auto', padding: '6px 9px', fontSize: '12px' }}
+                value={customEnd}
+                onChange={(e) => {
+                  if (e.target.value) setCustomEnd(e.target.value)
+                }}
+              />
+            </div>
+          )}
 
       {loading ? (
         <div style={{ textAlign: 'center', padding: '44px', color: 'var(--hause-ink-soft)', fontSize: '13px' }}>
@@ -635,6 +757,12 @@ export const CafeFinanceView: React.FC = () => {
             <div style={{ fontSize: '28px', fontWeight: 800, marginTop: '4px' }} className="hause-num">
               {fmtRp(summary.omset)}
             </div>
+            {summary.sheetBackfillOmset > 0 && (
+              <div style={{ fontSize: '11px', opacity: 0.85, marginTop: '4px', display: 'flex', gap: '10px', flexWrap: 'wrap' }} className="hause-num">
+                <span>DB Real: <strong>{fmtRp(summary.dbOmset)}</strong> ({summary.totalOrders} trx)</span>
+                <span>+ Sheet (belum di DB): <strong style={{ color: '#FDE68A' }}>{fmtRp(summary.sheetBackfillOmset)}</strong> ({summary.missingSheetDays.length} hari)</span>
+              </div>
+            )}
             <div style={{ display: 'flex', gap: '14px', marginTop: '10px', paddingTop: '10px', borderTop: '1px solid rgba(255,255,255,0.14)', fontSize: '12px', flexWrap: 'wrap' }} className="hause-num">
               <span>Gross: <strong>{fmtRp(summary.grossProfit)}</strong> ({summary.marginPct}%)</span>
               <span>Net: <strong style={{ color: '#86EFAC' }}>{fmtRp(summary.netProfit)}</strong></span>
@@ -729,6 +857,39 @@ export const CafeFinanceView: React.FC = () => {
               ))}
             </div>
           </div>
+
+          {/* Penjualan Tambahan dari Spreadsheet (Hari yang belum masuk DB di periode ini) */}
+          {summary.missingSheetDays.length > 0 && (
+            <div className="hause-card" style={{ padding: '13px 14px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '12.5px', fontWeight: 800, color: 'var(--hause-ink)', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <FileSpreadsheet size={13} color="var(--hause-price)" /> Penjualan Tambahan dari Sheet (Belum di DB)
+                </span>
+                <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--hause-price)' }} className="hause-num">
+                  +{fmtRp(summary.sheetBackfillOmset)} ({summary.missingSheetDays.length} hari)
+                </span>
+              </div>
+              {summary.missingSheetDays.map((d) => (
+                <div
+                  key={`${d.isoDate}-${d.day}`}
+                  style={{
+                    display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px',
+                    paddingTop: '6px', borderTop: '1px solid var(--hause-border)', fontSize: '12.5px',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 700, color: 'var(--hause-ink)' }}>{d.dayName}, {d.dateLabel}</div>
+                    <div style={{ fontSize: '11px', color: 'var(--hause-ink-soft)' }} className="hause-num">
+                      Cash {fmtRp(d.cash)} · QRIS {fmtRp(d.qris)}
+                    </div>
+                  </div>
+                  <strong style={{ color: 'var(--hause-price)', whiteSpace: 'nowrap' }} className="hause-num">
+                    {fmtRp(d.omset)}
+                  </strong>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Top Selling Menu */}
           {summary.topItems.length > 0 && (

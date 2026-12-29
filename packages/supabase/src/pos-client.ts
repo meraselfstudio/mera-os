@@ -1,5 +1,6 @@
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import type { Database } from './types/index.js'
+import { createOfflineFirstFetch } from './offline-engine'
 
 // ── Environment detection helper ───────────────────────────
 function getEnv(nextVar: string, viteVar: string): string {
@@ -57,6 +58,7 @@ export function createPOSClient() {
             },
         },
         global: {
+            fetch: createOfflineFirstFetch(),
             headers: {
                 // Header ini diverifikasi oleh fungsi auth.is_pos_client() di RLS
                 // Memungkinkan POS melakukan DELETE dan akses tabel sensitif

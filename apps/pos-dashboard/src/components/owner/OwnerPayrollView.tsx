@@ -11,6 +11,8 @@ import {
   Film,
   Gift,
   Loader2,
+  MapPin,
+  Navigation,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -148,6 +150,13 @@ export const OwnerPayrollView: React.FC<OwnerPayrollViewProps> = ({
   const [rules, setRules] = useState<CrewSalaryRules>(() => loadCrewRules())
   const [rulesDirty, setRulesDirty] = useState(false)
   const [savingRules, setSavingRules] = useState(false)
+  const [gpsLatInput, setGpsLatInput] = useState<string>(() =>
+    rules.gpsLatitude !== null ? String(rules.gpsLatitude) : ''
+  )
+  const [gpsLngInput, setGpsLngInput] = useState<string>(() =>
+    rules.gpsLongitude !== null ? String(rules.gpsLongitude) : ''
+  )
+  const [locatingGps, setLocatingGps] = useState(false)
 
   useEffect(() => {
     setSection(initialSection)
@@ -179,6 +188,8 @@ export const OwnerPayrollView: React.FC<OwnerPayrollViewProps> = ({
       setCrews(nextCrews)
       setAttendances((attRes.data || []) as Attendance[])
       setRules(remoteRules)
+      setGpsLatInput(remoteRules.gpsLatitude !== null ? String(remoteRules.gpsLatitude) : '')
+      setGpsLngInput(remoteRules.gpsLongitude !== null ? String(remoteRules.gpsLongitude) : '')
       setRulesDirty(false)
       if (!bonusCrewId && nextCrews.length > 0) {
         const firstActive = nextCrews.find((c) => c.is_active) || nextCrews[0]
@@ -517,13 +528,58 @@ export const OwnerPayrollView: React.FC<OwnerPayrollViewProps> = ({
     setRulesDirty(true)
   }
 
+  const handleCoordInput = (axis: 'lat' | 'lng', raw: string) => {
+    const cleaned = raw.replace(',', '.')
+    if (axis === 'lat') setGpsLatInput(cleaned)
+    else setGpsLngInput(cleaned)
+    const trimmed = cleaned.trim()
+    const parsed = trimmed === '' ? null : Number(trimmed)
+    const valid =
+      parsed === null
+        ? null
+        : Number.isFinite(parsed) &&
+          (axis === 'lat' ? parsed >= -90 && parsed <= 90 : parsed >= -180 && parsed <= 180)
+        ? Math.round(parsed * 1_000_000) / 1_000_000
+        : null
+    setRules((prev) => ({
+      ...prev,
+      ...(axis === 'lat' ? { gpsLatitude: valid } : { gpsLongitude: valid }),
+    }))
+    setRulesDirty(true)
+  }
+
+  const handleDetectCurrentGps = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      showToast('err', 'Browser/perangkat ini tidak mendukung GPS.')
+      return
+    }
+    setLocatingGps(true)
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Math.round(pos.coords.latitude * 1_000_000) / 1_000_000
+        const lng = Math.round(pos.coords.longitude * 1_000_000) / 1_000_000
+        setGpsLatInput(String(lat))
+        setGpsLngInput(String(lng))
+        setRules((prev) => ({ ...prev, gpsLatitude: lat, gpsLongitude: lng }))
+        setRulesDirty(true)
+        setLocatingGps(false)
+        showToast('ok', `Koordinat lokasi terdeteksi (${lat}, ${lng}). Klik Simpan & Sinkron.`)
+      },
+      (err) => {
+        setLocatingGps(false)
+        showToast('err', err.code === 1 ? 'Izin lokasi GPS ditolak.' : 'Gagal mendeteksi lokasi GPS.')
+      },
+      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 }
+    )
+  }
+
   const handleSaveRules = async () => {
     setSavingRules(true)
     const res = await saveCrewRulesToDb(rules)
     setSavingRules(false)
     if (res.ok) {
       setRulesDirty(false)
-      showToast('ok', 'Aturan gaji tersimpan & sinkron ke POS Studio + Méra Hause')
+      showToast('ok', 'Aturan gaji & GPS tersimpan & sinkron ke POS Studio + Méra Hause')
     } else {
       showToast('err', `Gagal sinkron aturan: ${res.error || 'Error'}`)
     }
@@ -534,6 +590,8 @@ export const OwnerPayrollView: React.FC<OwnerPayrollViewProps> = ({
     const res = await resetCrewRulesInDb()
     setSavingRules(false)
     setRules(res.rules)
+    setGpsLatInput(res.rules.gpsLatitude !== null ? String(res.rules.gpsLatitude) : '')
+    setGpsLngInput(res.rules.gpsLongitude !== null ? String(res.rules.gpsLongitude) : '')
     setRulesDirty(false)
     if (res.ok) {
       showToast('ok', 'Aturan gaji dikembalikan ke default & disinkronkan')
@@ -840,7 +898,7 @@ export const OwnerPayrollView: React.FC<OwnerPayrollViewProps> = ({
       {/* 2. PAPAN ABSENSI LIVE                               */}
       {/* ═══════════════════════════════════════════════════ */}
       {section === 'absensi' && (
-        <AttendanceBoard onLogout={onLogout} defaultTeamFilter="all" />
+        <AttendanceBoard isOwnerView onLogout={onLogout} defaultTeamFilter="all" />
       )}
 
       {/* ═══════════════════════════════════════════════════ */}
@@ -1247,6 +1305,116 @@ export const OwnerPayrollView: React.FC<OwnerPayrollViewProps> = ({
                 Simulasi: Omzet <strong>{fmtRp(Math.max(rules.bonusTargetOmset + 500_000, 1_500_000))}</strong> (2 kru PRO) →{' '}
                 <strong style={{ color: 'var(--mera-success)' }}>{fmtRp(previewBonusPerCrew)} / kru</strong>
               </div>
+            </div>
+          </div>
+
+          {/* GPS Geofence Card */}
+          <div className="owner-card">
+            <div className="owner-section-head">
+              <div className="owner-section-title">
+                <MapPin size={15} /> Lokasi GPS Absensi (Radius 1 km)
+              </div>
+              <button
+                type="button"
+                className={`owner-pill ${rules.gpsEnabled ? 'success' : 'danger'}`}
+                style={{ border: 'none', cursor: 'pointer', padding: '5px 11px' }}
+                onClick={() => {
+                  setRules((prev) => ({ ...prev, gpsEnabled: !prev.gpsEnabled }))
+                  setRulesDirty(true)
+                }}
+              >
+                {rules.gpsEnabled ? 'GPS Aktif' : 'GPS Nonaktif'}
+              </button>
+            </div>
+
+            <div className="owner-rule-row">
+              <div>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>Nama Lokasi</div>
+                <div style={{ fontSize: 11.5, color: 'var(--mera-text-secondary)' }}>Ditampilkan saat kru verifikasi lokasi</div>
+              </div>
+              <input
+                type="text"
+                className="owner-input"
+                style={{ maxWidth: 240 }}
+                value={rules.gpsLocationName}
+                onChange={(e) => {
+                  setRules((prev) => ({ ...prev, gpsLocationName: e.target.value }))
+                  setRulesDirty(true)
+                }}
+                placeholder="Méra SelfStudio & Méra Hause"
+              />
+            </div>
+
+            <div className="owner-rule-row">
+              <div>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>Radius Maksimal Absen (meter)</div>
+                <div style={{ fontSize: 11.5, color: 'var(--mera-text-secondary)' }}>
+                  Default 1000 m (1 km) — kru di luar radius tidak bisa Clock In/Out
+                </div>
+              </div>
+              <input
+                type="number"
+                className="owner-input"
+                value={rules.gpsMaxRadiusMeters}
+                onChange={(e) => updateRule('gpsMaxRadiusMeters', e.target.value)}
+              />
+            </div>
+
+            <div className="owner-rule-row">
+              <div>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>Latitude</div>
+                <div style={{ fontSize: 11.5, color: 'var(--mera-text-secondary)' }}>Contoh: -7.472600</div>
+              </div>
+              <input
+                type="text"
+                inputMode="decimal"
+                className="owner-input"
+                placeholder="-7.472600"
+                value={gpsLatInput}
+                onChange={(e) => handleCoordInput('lat', e.target.value)}
+              />
+            </div>
+
+            <div className="owner-rule-row">
+              <div>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>Longitude</div>
+                <div style={{ fontSize: 11.5, color: 'var(--mera-text-secondary)' }}>Contoh: 112.438100</div>
+              </div>
+              <input
+                type="text"
+                inputMode="decimal"
+                className="owner-input"
+                placeholder="112.438100"
+                value={gpsLngInput}
+                onChange={(e) => handleCoordInput('lng', e.target.value)}
+              />
+            </div>
+
+            <div style={{ marginTop: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+              <button
+                type="button"
+                className="owner-icon-btn"
+                disabled={locatingGps}
+                onClick={handleDetectCurrentGps}
+              >
+                {locatingGps ? <Loader2 size={13} className="spin" /> : <Navigation size={13} />}
+                <span>{locatingGps ? 'Mendeteksi GPS...' : 'Ambil Lokasi Saat Ini'}</span>
+              </button>
+
+              {rules.gpsLatitude !== null && rules.gpsLongitude !== null ? (
+                <a
+                  href={`https://www.google.com/maps?q=${rules.gpsLatitude},${rules.gpsLongitude}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ fontSize: 12, fontWeight: 600, color: 'var(--mera-accent-bright)', textDecoration: 'none' }}
+                >
+                  Cek Pin di Google Maps ↗
+                </a>
+              ) : (
+                <span style={{ fontSize: 11.5, color: 'var(--mera-warning)' }}>
+                  Klik &quot;Ambil Lokasi Saat Ini&quot; saat berada di studio untuk mengaktifkan batas 1 km.
+                </span>
+              )}
             </div>
           </div>
 

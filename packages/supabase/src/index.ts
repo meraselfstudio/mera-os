@@ -5,6 +5,10 @@ export { createClient, supabase } from './client'
 // ⚠️  Use ONLY in pos-dashboard — not in customer-portal
 export { createPOSClient } from './pos-client'
 
+// Offline-first status & manual sync triggers
+export type { OfflineStatusSnapshot, QueuedMutation } from './offline-engine'
+export { getOfflineStatus, subscribeOfflineStatus, syncOfflineQueue } from './offline-engine'
+
 // Re-export all types from the canonical database.types file
 export type {
     Database,

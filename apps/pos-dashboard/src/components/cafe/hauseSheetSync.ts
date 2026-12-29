@@ -1,5 +1,6 @@
 export interface SheetDailyRow {
   day: number
+  isoDate: string // YYYY-MM-DD (best-effort parsed from dateLabel + monthLabel)
   dayName: string
   dateLabel: string
   omset: number
@@ -107,6 +108,48 @@ function parseRp(raw?: string): number {
   return neg ? -val : val
 }
 
+const MONTH_NAME_MAP: Record<string, number> = {
+  jan: 1, januari: 1, january: 1,
+  feb: 2, februari: 2, february: 2,
+  mar: 3, maret: 3, march: 3,
+  apr: 4, april: 4,
+  mei: 5, may: 5,
+  jun: 6, juni: 6, june: 6,
+  jul: 7, juli: 7, july: 7,
+  agu: 8, agt: 8, agustus: 8, aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9,
+  okt: 10, oktober: 10, oct: 10, october: 10,
+  nov: 11, november: 11,
+  des: 12, desember: 12, dec: 12, december: 12,
+}
+
+function parseHauseDateLabelToISO(dateLabel: string, monthLabel: string): string {
+  const m = dateLabel.trim().match(/^(\d{1,2})\s+([A-Za-z]+)(?:\s+(\d{4}))?/)
+  if (!m) return ''
+  const day = Number(m[1])
+  const monthKey = m[2].toLowerCase()
+  const month = MONTH_NAME_MAP[monthKey] || MONTH_NAME_MAP[monthKey.slice(0, 3)]
+  if (!month || day < 1 || day > 31) return ''
+
+  let year = m[3] ? Number(m[3]) : 0
+  if (!year) {
+    const yearMatch = monthLabel.match(/\b(20\d{2})\b/)
+    const nowWib = new Date(Date.now() + 7 * 60 * 60 * 1000)
+    const refYear = yearMatch ? Number(yearMatch[1]) : nowWib.getUTCFullYear()
+    const refMonth = nowWib.getUTCMonth() + 1
+    // Handle Dec -> Jan cycle boundary when monthLabel doesn't specify exact year per row
+    if (!yearMatch && refMonth === 1 && month === 12) {
+      year = refYear - 1
+    } else if (!yearMatch && refMonth === 12 && month === 1) {
+      year = refYear + 1
+    } else {
+      year = refYear
+    }
+  }
+
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
 export async function fetchHauseSheetFinance(): Promise<SheetFinanceData> {
   const res = await fetch(`/api/hause-sheet?sheet=Finance&_t=${Date.now()}`, { cache: 'no-store' })
   if (!res.ok) throw new Error(`Gagal memuat Google Sheet (HTTP ${res.status})`)
@@ -182,6 +225,7 @@ export async function fetchHauseSheetFinance(): Promise<SheetFinanceData> {
       const dayNum = parseInt(dayMatch[1], 10)
       dailyRows.push({
         day: dayNum,
+        isoDate: parseHauseDateLabelToISO(dateLabel, monthLabel),
         dayName,
         dateLabel,
         omset: parseRp(r[8]),

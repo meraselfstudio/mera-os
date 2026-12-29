@@ -14,6 +14,7 @@ export interface StudioSheetSession {
 
 export interface StudioSheetDailyRow {
   dateStr: string // DD/MM/YYYY
+  isoDate: string // YYYY-MM-DD
   dayName: string
   dateLabel: string
   omset: number
@@ -103,6 +104,14 @@ function parseRp(raw?: string): number {
   if (!digits) return 0
   const val = parseInt(digits, 10)
   return neg ? -val : val
+}
+
+function ddmmyyyyToISO(ddmmyyyy: string): string {
+  const m = ddmmyyyy.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
+  if (!m) return ''
+  const dd = String(Number(m[1])).padStart(2, '0')
+  const mm = String(Number(m[2])).padStart(2, '0')
+  return `${m[3]}-${mm}-${dd}`
 }
 
 function formatDateFromDDMMYYYY(ddmmyyyy: string): { dayName: string; dateLabel: string } {
@@ -214,6 +223,7 @@ export async function fetchStudioSheetFinance(): Promise<StudioSheetFinanceData>
       const { dayName, dateLabel } = formatDateFromDDMMYYYY(currentDate)
       dayEntry = {
         dateStr: currentDate,
+        isoDate: ddmmyyyyToISO(currentDate),
         dayName,
         dateLabel,
         omset: 0,
